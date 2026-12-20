@@ -4,7 +4,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {readFile} from 'node:fs/promises';
 const selectors=JSON.parse(await readFile('selectors.json','utf8').catch(()=> '{}'));
 const client=new WhatsAppVoice();
-let last='',active=false,misses=0;
+let last='',active=false,misses=0,checks=0;
+console.log('[BOOT] Launching browser');
 await client.connect();
 console.log('[LOGIN] Waiting for QR');
 const answer=selectors.answer||'button[aria-label="Accept voice call"],button[aria-label="Answer voice call"],button[aria-label="Accept call"],button[aria-label="Answer call"]';
@@ -12,9 +13,9 @@ const hangup=selectors.hangup||'button[aria-label="End call"],button[aria-label=
 const visible=async s=>client.page.locator(s).first().isVisible();
 try{while(true){
 try{
-const token=await client.page.evaluate(()=>{const c=document.querySelector('canvas');return c?.closest('[data-ref]')?.getAttribute('data-ref')||null;});
+const token=await client.page.evaluate(()=>{const c=[...document.querySelectorAll('canvas')].find(c=>c.closest('[data-ref]'));return c?.closest('[data-ref]')?.getAttribute('data-ref')||null;});
 if(token&&token!==last){last=token;console.log('[LOGIN] Scan QR using Linked Devices');qr.generate(token,{small:true});}
-if(!token)last='';
+if(!token){last='';if(++checks%10===0)console.log('[LOGIN] Waiting; page title:',await client.page.title(),'canvas count:',await client.page.locator('canvas').count());}
 if(active){misses=await visible(hangup)?0:misses+1;if(misses>=3){active=false;console.log('[CALL] Ended');}}
 else if(await visible(answer)&&(!selectors.incoming||await visible(selectors.incoming))){console.log('[CALL] Incoming');await client.page.locator(answer).first().click({timeout:5000});await client.page.locator(hangup).first().waitFor({state:'visible',timeout:15000});active=true;misses=0;console.log('[CALL] Answered');}
 }catch(e){console.error('[PROBE]',e.message);}
