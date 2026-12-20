@@ -23,6 +23,19 @@ export function startDebug(client){
  res.end('ok');
  }catch{res.statusCode=400;res.end('Action failed');}return;
  }
+ if(req.method==='POST'&&req.url==='/renew-qr'){
+ if(req.headers.origin!=='https://'+req.headers.host){res.statusCode=403;res.end();return;}
+ try{
+ const page=client.page;
+ if(!page||page.isClosed())throw Error('Unavailable');
+ const qr=page.locator('[data-ref] canvas, canvas[data-ref]').first();
+ const expired=page.getByRole('button',{name:/reload qr|refresh qr|click to reload/i}).first();
+ if(await expired.isVisible())await expired.click({timeout:5000});
+ else if(await qr.isVisible()){res.end('Current QR is active; WhatsApp rotates it automatically');return;}
+ else {res.statusCode=409;res.end('No expired QR control found; browser was not reloaded');return;}
+ res.end('Requested QR renewal');
+ }catch{res.statusCode=503;res.end('QR renewal unavailable');}return;
+ }
  if(req.url?.split('?')[0]==='/qr.png'){
  try{
  const page=client.page;if(!page||page.isClosed())throw Error('Unavailable');
@@ -39,6 +52,6 @@ export function startDebug(client){
  }catch{res.statusCode=503;res.end('Browser screenshot unavailable');}return;
  }
  res.setHeader('Content-Type','text/html; charset=utf-8');
- res.end(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;text-align:center;margin:24px auto;max-width:540px;padding:0 16px}img[hidden]{display:none}img{display:block;margin:20px auto;width:min(85vw,400px);height:auto;image-rendering:pixelated}button{padding:12px 20px;font:inherit}#screen{width:100%;image-rendering:auto}</style><h2>WhResponse</h2><p>Scan using WhatsApp Linked devices.</p><button onclick="refresh()">Refresh QR</button><p id="status">Loading QR...</p><img id="qr" hidden alt="WhatsApp QR code"><details><summary>Full browser screenshot</summary><button onclick="document.getElementById('screen').src='/screen.png?'+Date.now()">Refresh browser</button><img id="screen" alt="Browser screenshot"></details><script>let busy=false;async function refresh(){if(busy)return;busy=true;let q=document.getElementById('qr'),s=document.getElementById('status');try{let r=await fetch('/qr.png?'+Date.now(),{cache:'no-store'});if(!r.ok)throw Error();let old=q.src;q.src=URL.createObjectURL(await r.blob());if(old.startsWith('blob:'))URL.revokeObjectURL(old);q.hidden=false;s.textContent='QR ready';}catch{q.hidden=true;s.textContent='QR unavailable — waiting for WhatsApp';}finally{busy=false}}refresh();setInterval(refresh,10000)</script>`);
+ res.end(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;text-align:center;margin:24px auto;max-width:540px;padding:0 16px}img[hidden]{display:none}img{display:block;margin:20px auto;width:min(85vw,400px);height:auto;image-rendering:pixelated}button{padding:12px 20px;font:inherit}#screen{width:100%;image-rendering:auto}</style><h2>WhResponse</h2><p>Scan using WhatsApp Linked devices.</p><button onclick="refresh()">Refresh image</button> <button onclick="renew()">Renew expired QR</button><p id="status">Loading QR...</p><img id="qr" hidden alt="WhatsApp QR code"><details><summary>Full browser screenshot</summary><button onclick="document.getElementById('screen').src='/screen.png?'+Date.now()">Refresh browser</button><img id="screen" alt="Browser screenshot"></details><script>let busy=false;async function renew(){try{let r=await fetch('/renew-qr',{method:'POST'});alert(await r.text());await refresh()}catch{alert('Renewal unavailable')}}async function refresh(){if(busy)return;busy=true;let q=document.getElementById('qr'),s=document.getElementById('status');try{let r=await fetch('/qr.png?'+Date.now(),{cache:'no-store'});if(!r.ok)throw Error();let old=q.src;q.src=URL.createObjectURL(await r.blob());if(old.startsWith('blob:'))URL.revokeObjectURL(old);q.hidden=false;s.textContent='QR ready';}catch{q.hidden=true;s.textContent='QR unavailable — waiting for WhatsApp';}finally{busy=false}}refresh();setInterval(refresh,10000)</script>`);
  }).listen(Number(process.env.PORT||8080),'0.0.0.0',()=>console.log('[DEBUG] HTTP ready'));
 }
