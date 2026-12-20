@@ -14,13 +14,13 @@ console.log(pairing?'[LOGIN] Phone pairing enabled':'[LOGIN] Set WHATSAPP_PHONE 
 async function pair(){
  const page=client.page;
  const link=page.getByText(/link with phone number/i).first();
- if(await link.isVisible() && Date.now()-lastAttempt>10000){lastAttempt=Date.now();await link.click({timeout:5000});pairingStage=1;console.log('[PAIR] Phone form requested');}
+ if(await link.isVisible() && Date.now()-lastAttempt>10000){lastAttempt=Date.now();await link.evaluate(el=>{const target=el.closest('button,[role=button],a')||el;target.click();});pairingStage=1;console.log('[PAIR] Phone form requested');}
  if(pairingStage===1){
  const input=page.locator('input[type=tel],input[autocomplete=tel],input[aria-label*="phone" i]').first();
  if(await input.isVisible()){
  await input.fill('+'+phone);
  const next=page.getByRole('button',{name:/^next$/i}).first();
- if(await next.isVisible()){await next.click({timeout:5000});pairingStage=2;console.log('[PAIR] Code requested');}
+ if(await next.isVisible()){await next.evaluate(el=>el.click());pairingStage=2;console.log('[PAIR] Code requested');}
  }}
  if(pairingStage===2){
  const code=await page.evaluate(()=>{const e=document.querySelector('[data-link-code]');if(e)return e.getAttribute('data-link-code');const t=document.body?.innerText||'';return t.match(/\b[A-Z0-9]{4}[- ]?[A-Z0-9]{4}\b/g)?.find(s=>/\d/.test(s)&&/[A-Z]/.test(s))||null;});
