@@ -48,7 +48,7 @@ const visible=async s=>client.page.locator(s).first().isVisible();
 try{while(true){
 try{
 if(client.page.isClosed())throw new Error('Browser closed');
-if(pairing)await pair();
+if(pairing && process.env.MANUAL_LOGIN!=='1')await pair();
 const token=await client.page.evaluate(()=>{const c=[...document.querySelectorAll('canvas')].find(c=>c.closest('[data-ref]'));return c?.closest('[data-ref]')?.getAttribute('data-ref')||null;});
 if(token&&token!==last&&(!pairing||pairingStage===0&&checks>20)){last=token;console.log('[LOGIN] Scan QR using Linked Devices');qr.generate(token,{small:true});}
 if(!token){last='';if(++checks%10===0)console.log('[LOGIN] Waiting',await client.page.evaluate(()=>({title:document.title,host:location.hostname,state:document.readyState,canvas:document.querySelectorAll('canvas').length,bodyLength:document.body?.innerText.length||0,scripts:document.scripts.length})));}
