@@ -54,6 +54,6 @@ if(token&&token!==last&&(!pairing||pairingStage===0&&checks>20)){last=token;cons
 if(!token){last='';if(++checks%10===0)console.log('[LOGIN] Waiting',await client.page.evaluate(()=>({title:document.title,host:location.hostname,state:document.readyState,canvas:document.querySelectorAll('canvas').length,bodyLength:document.body?.innerText.length||0,scripts:document.scripts.length})));}
 if(active){misses=await visible(hangup)?0:misses+1;if(misses>=3){active=false;console.log('[CALL] Ended');}}
 else if(await visible(answer)&&(!selectors.incoming||await visible(selectors.incoming))){console.log('[CALL] Incoming');await client.page.locator(answer).first().click({timeout:5000});await client.page.locator(hangup).first().waitFor({state:'visible',timeout:15000});active=true;misses=0;console.log('[CALL] Answered');}
-}catch(e){console.error('[PROBE]',e.message);if(client.page.isClosed()||/Target page, context or browser has been closed/.test(e.message))throw e;}
+}catch(e){console.error('[PROBE]',e.message);if(client.page.isClosed()||/Target crashed|Target page, context or browser has been closed/.test(e.message))throw e;}
 await delay(1500);
 }}finally{await client.close();}
