@@ -27,12 +27,16 @@ status='Starting audio';console.log('[AUDIO] Starting');
 const audio=await exec('bash',['setup-audio.sh','true'],{timeout:20000});console.log('[AUDIO]',audio.stdout,audio.stderr);
 process.env.PULSE_SINK='wa_out';process.env.PULSE_SOURCE='wa_mic.monitor';
 status='Starting display';console.log('[DISPLAY] Starting Xvfb');
-const display=spawn('Xvfb',[':99','-screen','0','900x700x16','-nolisten','tcp','-ac'],{stdio:'inherit'});
-let displayError;display.on('error',e=>{displayError=e;console.error('[DISPLAY]',e);});display.on('exit',code=>{displayError=new Error('Xvfb exited '+code);console.error('[DISPLAY]',displayError.message);});
-for(let i=0;i<100&&!existsSync('/tmp/.X11-unix/X99');i++){if(displayError)throw displayError;await delay(100);}
+let displayNumber=100;
+while(existsSync('/tmp/.X'+displayNumber+'-lock')||existsSync('/tmp/.X11-unix/X'+displayNumber))displayNumber++;
+const displayName=':'+displayNumber;
+const display=spawn('Xvfb',[displayName,'-screen','0','900x700x16','-nolisten','tcp','-ac'],{stdio:'inherit'});
+let displayError;display.on('error',e=>{displayError=e;});display.on('exit',code=>{displayError=new Error('Xvfb exited '+code);console.error('[DISPLAY]',displayError.message);});
+for(let i=0;i<100;i++){if(displayError)throw displayError;if(existsSync('/tmp/.X11-unix/X'+displayNumber)){await delay(300);break;}await delay(100);}
 if(displayError)throw displayError;
-if(!existsSync('/tmp/.X11-unix/X99'))throw new Error('Xvfb startup timeout');
-process.env.DISPLAY=':99';
+if(!existsSync('/tmp/.X11-unix/X'+displayNumber))throw new Error('Xvfb startup timeout');
+process.env.DISPLAY=displayName;
+console.log('[DISPLAY] Ready '+displayName);
 status='Starting browser';console.log('[PROBE] Launching Chromium');
 await client.connect();status='Browser started';started=true;console.log('[PROBE] Browser started');
 }catch(e){status='Browser startup failed; check logs';console.error('[STARTUP]',e);}
