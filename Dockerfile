@@ -6,4 +6,4 @@ RUN npm install --omit=dev && npx playwright install --with-deps --no-shell chro
 COPY . .
 RUN chown -R node:node /app
 USER node
-CMD ["bash","setup-audio.sh","xvfb-run","-a","node","cloud.js"]
+CMD ["node","cloud.js"]

@@ -1,4 +1,9 @@
 import http from 'node:http';
+import {spawn,execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {existsSync} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
+const exec=promisify(execFile);
 import {timingSafeEqual} from 'node:crypto';
 import WhatsAppVoice from './index.js';
 const client=new WhatsAppVoice();let status='waiting for configuration',started=false;
@@ -14,5 +19,21 @@ if(req.url==='/qr.png'){const qr=client.page?.locator('canvas').first();if(!qr||
 if(req.url==='/inspect'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(await client.inspect()));return;}
 res.setHeader('Content-Type','text/html');res.end('<h1>WhResponse capability probe</h1><p>'+status+'</p><p>Scan QR if visible. After linking, make a test call and open <a href="/inspect">inspect</a>.</p><img src="/qr.png" alt="QR unavailable"><script>setInterval(()=>{document.querySelector("img").src="/qr.png"},5000)</script>');
 }catch{res.statusCode=503;res.end('Browser not ready');}
-}).listen(Number(process.env.PORT||10000),'0.0.0.0');
-if(password){try{await client.connect();status='Browser started';started=true;console.log('[PROBE] Browser started');}catch(e){status='Browser startup failed';console.error(e.message);}}
+}).listen(Number(process.env.PORT||10000),'0.0.0.0',()=>{console.log('[HTTP] Listening on '+(process.env.PORT||10000));void startBrowser();});
+async function startBrowser(){
+if(!password){console.log('[PROBE] Set QR_PASSWORD to enable browser');return;}
+try{
+status='Starting audio';console.log('[AUDIO] Starting');
+const audio=await exec('bash',['setup-audio.sh','true'],{timeout:20000});console.log('[AUDIO]',audio.stdout,audio.stderr);
+process.env.PULSE_SINK='wa_out';process.env.PULSE_SOURCE='wa_mic.monitor';
+status='Starting display';console.log('[DISPLAY] Starting Xvfb');
+const display=spawn('Xvfb',[':99','-screen','0','1024x768x24','-nolisten','tcp','-ac'],{stdio:'inherit'});
+let displayError;display.on('error',e=>{displayError=e;console.error('[DISPLAY]',e);});display.on('exit',code=>{displayError=new Error('Xvfb exited '+code);console.error('[DISPLAY]',displayError.message);});
+for(let i=0;i<100&&!existsSync('/tmp/.X11-unix/X99');i++){if(displayError)throw displayError;await delay(100);}
+if(displayError)throw displayError;
+if(!existsSync('/tmp/.X11-unix/X99'))throw new Error('Xvfb startup timeout');
+process.env.DISPLAY=':99';
+status='Starting browser';console.log('[PROBE] Launching Chromium');
+await client.connect();status='Browser started';started=true;console.log('[PROBE] Browser started');
+}catch(e){status='Browser startup failed; check logs';console.error('[STARTUP]',e);}
+}
