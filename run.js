@@ -20,11 +20,24 @@ async function pair(){
  if(pairingStage===1){
  const input=page.locator('input[type=tel],input[autocomplete=tel],input[aria-label*="phone" i]').first();
  if(await input.isVisible()){
- await input.fill('+'+phone);
+ if(phone.startsWith('94')){
+ const sri=page.getByText('Sri Lanka',{exact:true}).first();
+ if(!await sri.isVisible()){
+ const country=page.getByRole('combobox').first();
+ const trigger=await country.isVisible()?country:page.getByText(/^(Iran|United States|India)$/).first();
+ if(await trigger.isVisible())await trigger.click({timeout:5000});
+ }
+ const option=page.getByText('Sri Lanka',{exact:true}).first();
+ if(!await option.isVisible()){console.log('[PAIR] Waiting for Sri Lanka country option');return;}
+ await option.click({timeout:5000}).catch(()=>{});
+ await input.fill(phone.slice(2));
+ }else{await input.fill('+'+phone);}
+
  const next=page.getByRole('button',{name:/^next$/i}).first();
  if(await next.isVisible()){await next.evaluate(el=>el.click());pairingStage=2;console.log('[PAIR] Code requested');}
  }}
  if(pairingStage===2){
+ if(await page.getByText(/a valid phone number is required/i).first().isVisible()){pairingStage=1;return;}
  const code=await page.evaluate(()=>{const e=document.querySelector('[data-link-code]');if(e)return e.getAttribute('data-link-code');const t=document.body?.innerText||'';return t.match(/\b[A-Z0-9]{4}[- ]?[A-Z0-9]{4}\b/g)?.find(s=>/\d/.test(s)&&/[A-Z]/.test(s))||null;});
  if(code&&code!==lastCode){lastCode=code;console.log('[PAIR] Code:',code);}
  }
