@@ -4,6 +4,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {readFile} from 'node:fs/promises';
 const selectors=JSON.parse(await readFile('selectors.json','utf8').catch(()=> '{}'));
 const client=new WhatsAppVoice();
+import {startDebug} from './debug.js';
+startDebug(client);
 let last='',active=false,misses=0,checks=0;
 console.log('[BOOT] Launching browser');
 await client.connect();
