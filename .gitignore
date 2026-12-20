@@ -1,0 +1,6 @@
+node_modules/
+profile/
+.env
+selectors.json
+probe.png
+*.log

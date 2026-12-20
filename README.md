@@ -1,20 +1,23 @@
 # WhResponse v0.0.1
-Experimental WhatsApp Web call transcription for consenting test callers. No TTS, RAG, automatic hangup or transcript files. Audio is sent to Azure Speech. Real browser calling support is unverified.
+Experimental WhatsApp Web call transcription. No TTS, RAG or automatic hangup. Use consenting test callers; audio goes to Azure Speech. Real calls are unverified.
 
-## Ubuntu VPS
-Use Node.js 20+ and a private graphical desktop or SSH X forwarding, as a non-root user.
+## Ubuntu VPS setup
+Use Node.js 20+, non-root user, and a private graphical desktop or SSH X forwarding.
 ```bash
+git clone https://github.com/themiyamadushanka/WhResponse.git
+cd WhResponse
 sudo apt update
 sudo apt install -y pulseaudio pulseaudio-utils ffmpeg xvfb
 npm install
 npx playwright install --with-deps chromium
+npm test
 bash setup-audio.sh npm run probe
 ```
-Scan QR in Chromium. Call from another phone and enter `inspect` to identify actual controls. If calls do not appear, stop: this approach is unsupported in that browser. Verify audio routing with `pactl list short sink-inputs`. Create `selectors.json` from `selectors.example.json` using verified CSS selectors; hangup must remain visible throughout an active call.
+Scan QR in Chromium. Call from another phone and enter `inspect` to identify actual controls. If calls do not appear, stop: browser calling is unsupported in this environment. Verify audio routing with `pactl list short sink-inputs`. Copy `selectors.example.json` to `selectors.json` and fill verified CSS selectors; hangup must remain visible throughout an active call. Close probe before starting.
 ```bash
 export AZURE_SPEECH_KEY='your-key'
 export AZURE_SPEECH_REGION='your-region'
 export SPEECH_LANGUAGE=si-LK
 bash setup-audio.sh npm start
 ```
-Use en-US for English. Each final recognized phrase prints as `[USER] ...`. Silence and recognition errors do not trigger hangup; recognition retries until the call UI disappears. Ctrl+C shuts down the application. No automatic language switching. Use a dedicated test account and obtain caller consent before enabling transcription. Do not commit credentials, browser profiles or screenshots.
+Use en-US for English. Final recognized phrases print as `[USER] ...`. Recognition retries on errors and never clicks hangup. Call end is inferred from three consecutive missing hangup-control checks. Ctrl+C shuts down the application. No automatic language switching or transcript files. Browser profile and credentials must remain private. Tests are simulated lifecycle tests, not live WhatsApp tests.

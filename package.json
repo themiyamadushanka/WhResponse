@@ -1,0 +1,16 @@
+{
+  "name": "whresponse",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node run.js",
+    "probe": "node probe.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "playwright": "^1.51.0",
+    "microsoft-cognitiveservices-speech-sdk": "^1.42.0"
+  }
+}
