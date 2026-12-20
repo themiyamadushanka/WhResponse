@@ -23,6 +23,15 @@ export function startDebug(client){
  res.end('ok');
  }catch{res.statusCode=400;res.end('Action failed');}return;
  }
+ if(req.url?.split('?')[0]==='/qr.png'){
+ try{
+ const page=client.page;if(!page||page.isClosed())throw Error('Unavailable');
+ const canvas=page.locator('[data-ref] canvas, canvas[data-ref]').first();
+ if(!await canvas.isVisible())throw Error('QR unavailable');
+ const png=await canvas.screenshot({timeout:5000});
+ res.setHeader('Content-Type','image/png');res.end(png);
+ }catch{res.statusCode=404;res.end('QR unavailable');}return;
+ }
  if(req.url?.split('?')[0]==='/screen.png'){
  try{if(!client.page||client.page.isClosed())throw Error('Browser unavailable');
  if(!pending)pending=client.page.screenshot({timeout:5000}).finally(()=>{pending=null;});
@@ -30,6 +39,6 @@ export function startDebug(client){
  }catch{res.statusCode=503;res.end('Browser screenshot unavailable');}return;
  }
  res.setHeader('Content-Type','text/html; charset=utf-8');
- res.end(`<meta name="viewport" content="width=device-width,initial-scale=1"><h2>WhResponse browser control</h2><p>Tap the screenshot to click the browser. Use the text field to type.</p><button onclick="refresh()">Refresh</button><input id="t" placeholder="Type into selected field"><button onclick="send({type:'text',text:document.getElementById('t').value})">Type</button><button onclick="send({type:'key',key:'Control+a'})">Select all</button><button onclick="send({type:'key',key:'Backspace'})">Delete</button><img id="s" style="display:block;width:100%;max-width:1280px" src="/screen.png" onclick="let r=this.getBoundingClientRect();send({type:'click',x:(event.clientX-r.left)*this.naturalWidth/r.width,y:(event.clientY-r.top)*this.naturalHeight/r.height})"><script>function refresh(){document.getElementById('s').src='/screen.png?'+Date.now()}async function send(a){let r=await fetch('/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)});if(!r.ok)alert('Action failed');setTimeout(refresh,700)}</script>`);
+ res.end(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;text-align:center;margin:24px auto;max-width:540px;padding:0 16px}img[hidden]{display:none}img{display:block;margin:20px auto;width:min(85vw,400px);height:auto;image-rendering:pixelated}button{padding:12px 20px;font:inherit}#screen{width:100%;image-rendering:auto}</style><h2>WhResponse</h2><p>Scan using WhatsApp Linked devices.</p><button onclick="refresh()">Refresh QR</button><p id="status">Loading QR...</p><img id="qr" hidden alt="WhatsApp QR code"><details><summary>Full browser screenshot</summary><button onclick="document.getElementById('screen').src='/screen.png?'+Date.now()">Refresh browser</button><img id="screen" alt="Browser screenshot"></details><script>let busy=false;async function refresh(){if(busy)return;busy=true;let q=document.getElementById('qr'),s=document.getElementById('status');try{let r=await fetch('/qr.png?'+Date.now(),{cache:'no-store'});if(!r.ok)throw Error();let old=q.src;q.src=URL.createObjectURL(await r.blob());if(old.startsWith('blob:'))URL.revokeObjectURL(old);q.hidden=false;s.textContent='QR ready';}catch{q.hidden=true;s.textContent='QR unavailable — waiting for WhatsApp';}finally{busy=false}}refresh();setInterval(refresh,10000)</script>`);
  }).listen(Number(process.env.PORT||8080),'0.0.0.0',()=>console.log('[DEBUG] HTTP ready'));
 }
