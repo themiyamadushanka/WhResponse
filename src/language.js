@@ -1,5 +1,12 @@
-export function languageOnly(words) {
-  return /^(?:(?:can|could|shall) (?:you|we) )?(?:please )?(?:(?:continue|switch|reply|answer|respond|speak|talk|use|change) )?(?:(?:(?:the|our|this) )?(?:conversation|call|language) )?(?:in |to )?(?:english|sinhala|sinhalese)(?: please)?$|^(?:සිංහලෙන්|ඉංග්‍රීසියෙන්|ඉංග්රිසියෙන්)(?: කතා ?(?:කරන්න|කරමු|කමු))?$/u.test(words);
+export function languageAcknowledgement(locale) {
+  return locale === 'si-LK'
+    ? 'හරි, අපි සිංහලෙන් කතා කරමු.'
+    : 'Okay, let’s continue in English.';
+}
+
+export function languageOnly(text) {
+  const words = text.toLowerCase().replace(/[.,!?]+/g, ' ').trim().replace(/\s+/g, ' ');
+  return /^(?:(?:can|could|shall|would) (?:you|we) )?(?:please )?(?:(?:continue|switch|reply|answer|respond|speak|talk|use|excuse|change) )?(?:(?:(?:the|our|this) )?(?:conversation|call|language) )?(?:in |to |the )?(?:english|sinhala|sinhalese)(?: language)?(?: please)?$|^(?:සිංහල|සිංහලෙන්|ඉංග්‍රීසියෙන්|ඉංග්රිසියෙන්)(?: කතා ?(?:කරන්න|කරමු|කමු|කරන්න පුළුවන්ද))?$/u.test(words);
 }
 
 // This closure belongs to exactly one call. Only explicit requests override the initial language.

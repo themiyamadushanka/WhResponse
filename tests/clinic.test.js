@@ -262,7 +262,7 @@ test('hospital opening handles repeated agreement and date clarification without
   for (const confirmation of ['Yeah, correct.', 'Yeah, yeah.', 'Yes, that’s right.', 'Yeah, of course.']) {
     const call = channelSession(store, {}, () => { throw Error('Unexpected extraction'); });
     const ask = text => call.answer(text, 'en-US', signal);
-    assert.match(await ask('Excuse the English language.'), /^Which doctor/);
+    assert.match(await ask('Excuse the English language.'), /^Okay, let’s continue in English.*Which doctor/);
     assert.match(await ask('Amnil, Fernando.'), /Do you mean Dr Nilu Fernando/);
     assert.match(await ask(confirmation), /Which day.*Nilu Fernando/);
     assert.match(await ask('Yeah, yeah.'), /What date/);
@@ -289,7 +289,7 @@ test('a clear doctor name goes straight to the date even after a misheard name',
   for (const name of ['Nilu Fernando', 'Dr. Nilu Fernando, please.', 'Nilu']) {
     const call = channelSession(store, {}, () => ({intent:'list'}));
     const ask = text => call.answer(text, 'en-US', signal);
-    await ask('English');
+    assert.match(await ask('English'), /^Okay, let’s continue in English\. Which doctor/);
     if (name === 'Nilu') await ask('Amnil Fernando');
     assert.match(await ask(name), /^Which day.*Nilu Fernando/);
   }
@@ -337,8 +337,9 @@ test('language request preserves a suggested doctor, finish needs no booking or 
     return call.answer(text, lang, signal);
   };
   assert.match(await ask('Manila Fernando', 'en-US'), /Nilu/);
-  assert.match(await ask('Continue in Sinhala', 'si-LK'), /නිලූ/);
+  assert.match(await ask('Continue in Sinhala', 'si-LK'), /^හරි, අපි සිංහලෙන් කතා කරමු\..*නිලූ/);
   assert.match(await ask('ඔව්', 'si-LK'), /කවදාටද/);
+  assert.match(await ask('Can we continue in English?', 'en-US'), /^Okay, let’s continue in English\. Which day.*Nilu/);
   const end = await ask('මට තව උදව් ඕන නෑ', 'si-LK');
   assert.match(end, /සුබ දවසක්/);
   assert.ok(call.shouldHangup(end));

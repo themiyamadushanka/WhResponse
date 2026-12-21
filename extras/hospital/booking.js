@@ -1,4 +1,4 @@
-import { languageOnly } from '../../src/language.js';
+import { languageOnly, languageAcknowledgement } from '../../src/language.js';
 import { doctors, hours, validName } from './schedule.js';
 import { farewell, streamReply } from '../../src/assistant.js';
 
@@ -151,7 +151,10 @@ export function channelSession(store, config, extract = interpret, render = natu
       .replace(/[.,!?]+/g, ' ')
       .trim()
       .replace(/\s+/g, ' ');
+    const switching = languageOnly(words);
+    const prefixLanguage = switching ? languageAcknowledgement(locale) + ' ' : '';
     const fixed = (action, reply) => {
+      reply = prefixLanguage + reply;
       lastAction = action;
       history.push({ caller: text, assistant: reply });
       return reply;
@@ -174,22 +177,28 @@ export function channelSession(store, config, extract = interpret, render = natu
       readback = turn;
       // Keep the consent readback deterministic so every field is actually spoken.
       lastAction = 'confirm';
-      const reply = si
+      const reply = prefixLanguage + (si
         ? details() + ', ' + state.name + '. මෙම වෛද්‍ය හමුව වෙන් කරන්නද?'
-        : `Okay, ${state.name}. That's ${details()}. Shall I book it?`;
+        : `Okay, ${state.name}. That's ${details()}. Shall I book it?`);
       history.push({ caller: text, assistant: reply });
       return reply;
     };
     // Preserve the current selection when the caller only asks to change language.
-    if (languageOnly(words)) {
+    if (switching) {
       if (!lastAction) return fixed('doctor', say('ඔබට හමුවෙන්න ඕනේ මොන ඩොක්ටර්ද?', 'Which doctor would you like to see?'));
       if (suggestion?.doctor) {
         const d = doctors.find(d => d.id === suggestion.doctor);
         return fixed(lastAction, say('ඔබ කිව්වේ ඩොක්ටර් ' + d.si + ' ගැනද?', 'Do you mean Dr ' + d.name + '?'));
       }
       if (suggestion?.period) return fixed(lastAction, say('උදේටද?', 'Do you mean morning?'));
-      if (!pending) return fixed(lastAction, say('හරි, අපි සිංහලෙන් කතා කරමු.', 'Sure, let’s continue in English.'));
-      return askConfirm();
+      if (pending) return askConfirm();
+      if (booked) return fixed('saved', say('තවත් මොනවා හරි දැනගන්න ඕනෙද?', 'Can I help with anything else?'));
+      if (!state.doctor) return fixed('doctor', say('කාවද හමුවෙන්න ඕනේ?', 'Which doctor would you like to see?'));
+      const doctor = doctors.find(d => d.id === state.doctor);
+      if (!state.date || lastAction === 'no_slots')
+        return fixed('date', say('ඩොක්ටර් ' + doctor.si + ' හමුවෙන්න කවදාටද ඕනේ?', 'Which day would you like to see Dr ' + doctor.name + '?'));
+      if (!state.time) return fixed('time', say('කීයටද ඕනේ?', 'Which time suits you?'));
+      return fixed('name', say('රෝගියාගේ නම කියන්න පුළුවන්ද?', 'May I have the patient’s name, please?'));
     }
     const yes = agree.test(words) && !text.includes('?');
     const no = decline.test(words);

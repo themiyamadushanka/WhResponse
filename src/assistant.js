@@ -1,3 +1,4 @@
+import { languageOnly, languageAcknowledgement } from './language.js';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 
@@ -133,9 +134,12 @@ Write amounts and times as spoken words. Use punctuation for natural pauses. Avo
         try {
           const started = performance.now();
           emit('start', '');
-          const answer = await ask(
+          const prompt = instruction(replyLanguage);
+          const switching = !config?.clinic && languageOnly(user.content);
+          if (switching) prompt.content += '\nThe caller has already heard the language acknowledgement. Continue the previous topic or ask how you can help. Do not mention language again.';
+          let answer = await ask(
             config,
-            [instruction(replyLanguage), ...history, user],
+            [prompt, ...history, user],
             signal,
             (delta) => {
               if (!signal.aborted) emit('delta', delta);
@@ -143,6 +147,10 @@ Write amounts and times as spoken words. Use punctuation for natural pauses. Avo
             replyLanguage,
           );
           signal.throwIfAborted();
+          if (switching) {
+            const ack = languageAcknowledgement(replyLanguage);
+            if (!answer.startsWith(ack)) answer = ack + ' ' + answer;
+          }
           log('[TIMING] answer-generation-ms', Math.round(performance.now() - started));
           log('[AI]', answer);
           emit('reply', answer);
