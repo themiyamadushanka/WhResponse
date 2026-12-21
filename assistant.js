@@ -62,7 +62,8 @@ export function conversation({config,language,signal,speak,emit,log,ask=(config,
     'Respond to what the caller just said. Usually one short sentence is enough. Ask only one question at a time.',
     'Do not repeat the greeting, recite the question, add stock closings or invent business facts. Never claim to have taken actions.',
     'If the caller corrects or interrupts you, follow their latest thought. If unclear, ask briefly. Plain spoken text only.',
-    language==='si-LK' ? `Use everyday spoken Sri Lankan Sinhala in Sinhala script. Match the caller’s level of politeness.
+    language==='si-LK' ? `Use warm, energetic spoken Sri Lankan Sinhala in Sinhala script. Speak like a friendly receptionist on a short phone call.
+සිංහලෙන් උත්තර දෙද්දී මුලින්ම කෙළින්ම උත්තරේ දෙන්න. දිග විස්තර වෙනුවට කෙටි වාක්‍ය පාවිච්චි කරන්න. එක වතාවකට එක ප්‍රශ්නයක් අහන්න. හැම උත්තරයක්ම “හරි” කියලා පටන් ගන්න එපා. Match the caller’s level of politeness.
 Use familiar spoken verbs like තියෙනවා, පුළුවන්, ඕනෙ. Avoid written forms like පවතී, හැකියාව ඇත, ඔබ විසින්.
 Examples of tone only, vary naturally:
 Caller: හෙලෝ, ඇහෙනවද? Assistant: ඔව්, හොඳට ඇහෙනවා. කියන්න.

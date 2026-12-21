@@ -1,3 +1,4 @@
+import {channelSession} from './channel.js';
 import {languageSelector} from './language.js';
 import {geminiText,geminiVoice,failover} from './gemini.js';
 import {conversation,streamReply} from './assistant.js';
@@ -90,9 +91,11 @@ export async function handleSpeech({speech,greeting,signal,report,
   function interrupt(text) {
     if (currentReply && text.trim() && process.env.BARGE_IN!=='0') currentReply.abort();
   }
+  const clinic=ai?.clinic && channelSession(ai.clinic,ai);
   const submit=ai && conversation({
     config:ai,language:speech.language,signal,log,emit,
     ask:async (config,messages,signal,delta,language)=>{
+      if (clinic) return clinic.answer(messages.at(-1).content,language,signal);
       const azure=()=>azureAsk(config,messages,signal,delta);
       if (!ai.geminiKey) return azure();
       return route('text',signal,3000,async attempt=>{
@@ -118,6 +121,7 @@ export async function handleSpeech({speech,greeting,signal,report,
           attempt=>geminiVoice(ai.geminiKey,text,language,attempt),azure) : await azure();
         playback.throwIfAborted();
         await play(pcm,playback);
+        clinic?.played();
         return false;
       } catch(error) {
         if (!turn.signal.aborted || signal.aborted) throw error;
@@ -134,6 +138,7 @@ export async function handleSpeech({speech,greeting,signal,report,
       onPartial:ai ? text=>{if (!signal.aborted) {interrupt(text);emit('partial',text);}} : undefined,
       onText:(text,detected)=>{
         if (signal.aborted || !text.trim()) return;
+        clinic?.received();
         interrupt(text);
         log('[USER]',text);
         emit('user',text);

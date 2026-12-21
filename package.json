@@ -5,6 +5,7 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
+    "hospital": "HOSPITAL=1 BILINGUAL=1 bash start-hospital.sh",
     "gemini": "USE_GEMINI=1 BILINGUAL=1 bash start-ai.sh",
     "setup-gemini": "bash start-ai.sh --setup-gemini",
     "start": "node run.js",
