@@ -86,6 +86,14 @@ function possibleDoctor(words) {
   if (matches.length === 1) return matches[0];
 }
 const agree = /^(?:yes|yeah|yep|correct|that's right|ඔව්|හරි|ඔව් හරි)(?: please| book it)?$/u;
+// Only resolve a clarification here. Appointment consent is checked separately.
+function acceptsSuggestion(words) {
+  const parts = words.split(' ');
+  return parts.length <= 4 && parts.every(word =>
+    ['yes', 'yeah', 'yep', 'correct', 'right', 'ඔව්', 'හරි', 'නිවැරදියි'].includes(word)
+  ) || /^(?:(?:yes|yeah|yep) )?(?:of course|that['’]s right|that['’]s correct|sure|exactly)$/u.test(words);
+}
+const opening = /^(?:hello|hi|hey|හෙලෝ|ආයුබෝවන්|සිංහල|සිංහලෙන්(?: කතා කරන්න)?|ඉංග්‍රීසියෙන්(?: කතා කරන්න)?|(?:(?:can you |please )?(?:speak |use |excuse |continue )?(?:in |the )?)(?:english|sinhala)(?: language)?(?: please)?)$/u;
 const decline = /^(?:no|no thanks|nope|නෑ|නැහැ|එපා)$/u;
 export function channelSession(store, config, extract = interpret, render = naturalReply) {
   let suggestion,
@@ -138,14 +146,26 @@ export function channelSession(store, config, extract = interpret, render = natu
     const yes = agree.test(words) && !text.includes('?');
     const no = decline.test(words);
     let input;
-    if (suggestion && (yes || no)) {
+    const accepts = yes || (!text.includes('?') && acceptsSuggestion(words));
+    if (!lastAction && opening.test(words)) {
+      return fixed('doctor', say('ඔබට හමුවෙන්න ඕනේ මොන ඩොක්ටර්ද?', 'Which doctor would you like to see?'));
+    }
+    if (suggestion && (accepts || no)) {
       const choice = suggestion;
       suggestion = undefined;
-      if (yes) input = choice;
+      if (accepts) input = choice;
       else if (choice.doctor)
         return fixed('doctor', say('කාවද හමුවෙන්න ඕනේ?', 'Which doctor would you like?'));
       else input = { period: null };
     } else if (!booked && !pending) {
+      if (lastAction === 'date' && accepts) {
+        return fixed('date', say('කවදාටද ඕනේ? අදද, හෙටද?', 'What date works for you?'));
+      }
+      if (state.doctor && /^(?:tomorrow (?:or )?(?:the )?(?:day )?after tomorrow|හෙට අනිද්දා)$/u.test(words)) {
+        return fixed('date', say('හෙටද, අනිද්දාද?', 'Tomorrow or the day after tomorrow?'));
+      }
+      if (state.doctor && /^(?:(?:the )?day after tomorrow|අනිද්දා|අනිද්දට)$/u.test(words))
+        input = { date: dates[2] };
       const candidate = !state.doctor && possibleDoctor(words);
       const choosing = state.doctor && state.date && !state.time;
       if (candidate) {
@@ -172,6 +192,8 @@ export function channelSession(store, config, extract = interpret, render = natu
       if (state.doctor && /^(from tomorrow|tomorrow|හෙට|හෙටට)$/u.test(words))
         input = { date: dates[1] };
     } else if (pending && (yes || no)) input = { intent: yes ? 'confirm' : 'cancel' };
+    if (suggestion && /^(?:what|sorry|pardon|repeat|say again|again|ආයෙත්|මොකක්ද)$/u.test(words))
+      return fixed(lastAction, history.at(-1).assistant);
     suggestion = undefined;
     try {
       input ??= await extract(config, text, state, dates, signal, context);

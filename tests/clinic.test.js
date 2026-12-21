@@ -255,3 +255,30 @@ test('Sinhala clarification, rejection and a language switch retain the appointm
   assert.match(await ask('හරි'), /උදේ නවය.*උදේ එකොළහ/);
   assert.match(await call.answer('afternoon', 'en-US', signal), /Nilu Fernando.*tomorrow.*2 PM/);
 });
+
+test('hospital opening handles repeated agreement and date clarification without a model round trip', async t => {
+  const {store} = fixture(t);
+  for (const confirmation of ['Yeah, correct.', 'Yeah, yeah.', 'Yes, that’s right.', 'Yeah, of course.']) {
+    const call = channelSession(store, {}, () => { throw Error('Unexpected extraction'); });
+    const ask = text => call.answer(text, 'en-US', signal);
+    assert.match(await ask('Excuse the English language.'), /^Which doctor/);
+    assert.match(await ask('Amnil, Fernando.'), /Do you mean Dr Nilu Fernando/);
+    assert.match(await ask(confirmation), /Which day.*Nilu Fernando/);
+    assert.match(await ask('Yeah, yeah.'), /What date/);
+    assert.match(await ask('Tomorrow. After tomorrow.'), /Tomorrow or the day after tomorrow/);
+    assert.match(await ask('Day after tomorrow.'), /Nilu Fernando.*January 3.*4 PM/);
+    assert.ok(store.slot('nilu', store.dates()[2], '16:00').free);
+  }
+});
+
+test('a caller can repeat or correct a proposed doctor in either language', async t => {
+  const {store} = fixture(t);
+  const call = channelSession(store, {}, () => ({doctor:'maya'}));
+  const ask = text => call.answer(text, 'en-US', signal);
+  const proposal = await ask('Amnil, Fernando.');
+  assert.equal(await ask('Sorry?'), proposal);
+  assert.match(await ask('Yeah, actually Maya Silva.'), /Which day.*Maya Silva/);
+  const si = channelSession(store, {}, () => ({}));
+  await si.answer('නීරු ප්‍රනාන්දු', 'si-LK', signal);
+  assert.match(await si.answer('ඔව්, ඔව්.', 'si-LK', signal), /නිලූ.*කවදාටද/);
+});
