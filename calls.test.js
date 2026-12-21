@@ -59,3 +59,18 @@ test('classifies visible warnings privately and releases the diagnostic micropho
     assert.equal(await page.evaluate(checkMicrophone),'live');
     assert.equal(await page.evaluate(()=>window.testStream.getTracks()[0].readyState),'ended');
   });
+
+test('Chromium opens the real PulseAudio virtual microphone without fake audio',
+  {skip:!process.env.TEST_CHROMIUM || process.env.TEST_PULSE !== '1'}, async t=>{
+    assert.equal(process.env.PULSE_SOURCE,'wa_input');
+    const browser=await chromium.launch({executablePath:process.env.TEST_CHROMIUM,
+      args:['--use-fake-ui-for-media-stream']});
+    t.after(()=>browser.close());
+    const page=await browser.newPage({permissions:['microphone']});
+    await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<html></html>'}));
+    await page.goto('https://web.whatsapp.com/');
+    assert.equal(await page.evaluate(checkMicrophone),'live');
+    const labels=await page.evaluate(async()=> (await navigator.mediaDevices.enumerateDevices())
+      .filter(device=>device.kind==='audioinput').map(device=>device.label));
+    assert.ok(labels.includes('WhResponse_Microphone'));
+  });

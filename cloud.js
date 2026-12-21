@@ -41,7 +41,7 @@ if(!password){console.log('[PROBE] Set QR_PASSWORD to enable browser');return;}
 try{
 status='Starting audio';console.log('[AUDIO] Starting');
 const audio=await exec('bash',['setup-audio.sh','true'],{timeout:20000});console.log('[AUDIO]',audio.stdout,audio.stderr);
-process.env.PULSE_SINK='wa_out';process.env.PULSE_SOURCE='wa_mic.monitor';
+process.env.PULSE_SINK='wa_out';process.env.PULSE_SOURCE='wa_input';
 status='Starting display';console.log('[DISPLAY] Starting Xvfb');
 let displayNumber=100;
 while(existsSync('/tmp/.X'+displayNumber+'-lock')||existsSync('/tmp/.X11-unix/X'+displayNumber))displayNumber++;

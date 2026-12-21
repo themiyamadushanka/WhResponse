@@ -47,3 +47,9 @@ opens its default microphone at startup and stops the tracks immediately.
 A live track confirms local input availability only. Compare [BEFORE] and
 [CHECK] for visible dialog counts and English keyword hints. These are
 diagnostic clues and may include unrelated dialogs.
+
+The audio setup exposes wa_mic.monitor as a microphone named wa_input
+because Chromium can omit monitor devices. Remote audio still uses wa_out.
+To test the real virtual microphone on Linux with a local Chromium binary,
+run `TEST_PULSE=1 TEST_CHROMIUM=/usr/bin/chromium bash setup-audio.sh node calls.test.js`.
+The test serves a local fixture and does not contact WhatsApp.
