@@ -1,92 +1,103 @@
-import {callState, checkMicrophone} from './diagnostics.js';
-import {setTimeout as delay} from 'node:timers/promises';
-import {handleSpeech} from './greeting.js';
+import { callState, checkMicrophone } from './diagnostics.js';
+import { setTimeout as delay } from 'node:timers/promises';
+import { handleSpeech } from './greeting.js';
 
 function controls(page, selectors) {
   if (selectors) {
-    const visible = key => page.locator(selectors[key]).filter({visible:true});
-    return {incoming:visible('incoming'), answer:visible('answer'), end:visible('hangup')};
+    const visible = (key) => page.locator(selectors[key]).filter({ visible: true });
+    return { incoming: visible('incoming'), answer: visible('answer'), end: visible('hangup') };
   }
-  const button = name => page.getByRole('button', {name}).filter({visible:true});
+  const button = (name) => page.getByRole('button', { name }).filter({ visible: true });
   const decline = button(/^(decline|reject)( (voice |audio )?call)?$/i);
-  const voice = page.getByText(/^(incoming )?(voice|audio) call$/i).filter({visible:true});
+  const voice = page.getByText(/^(incoming )?(voice|audio) call$/i).filter({ visible: true });
   const incoming = voice.or(button(/^(accept|answer) (voice|audio) call$/i));
   // Only allow a generic Accept within the same call prompt as Decline.
   const containers = page.locator('div,section,[role=dialog]');
-  const group = containers
-    .filter({has:decline}).filter({has:incoming});
-  const prompt = group.filter({hasNot:group}).filter({hasNotText:/video call/i});
-  const answer = prompt.getByRole('button', {name:/^(accept|answer)( (voice |audio )?call)?$/i})
-    .filter({visible:true});
-  return {incoming, answer, end:button(/^(hang ?up( call)?|end (voice |audio )?call|leave call)$/i)};
+  const group = containers.filter({ has: decline }).filter({ has: incoming });
+  const prompt = group.filter({ hasNot: group }).filter({ hasNotText: /video call/i });
+  const answer = prompt
+    .getByRole('button', { name: /^(accept|answer)( (voice |audio )?call)?$/i })
+    .filter({ visible: true });
+  return {
+    incoming,
+    answer,
+    end: button(/^(hang ?up( call)?|end (voice |audio )?call|leave call)$/i),
+  };
 }
 
-export async function monitorCalls(page, {selectors, report, speech, greeting, ai, emit, interval=500}) {
-  const {incoming, answer, end} = controls(page, selectors);
+export async function monitorCalls(
+  page,
+  { selectors, report, speech, greeting, ai, emit, interval = 500 },
+) {
+  const { incoming, answer, end } = controls(page, selectors);
   const waiting = 'Waiting for incoming voice calls';
   // WhatsApp can move the active call into a separate browser window.
   async function activeCall() {
     if (await end.count()) return true;
     for (const popup of page.context().pages()) {
       if (popup === page || !popup.url().startsWith('https://web.whatsapp.com/')) continue;
-      if (await controls(popup,selectors).end.count()) return true;
+      if (await controls(popup, selectors).end.count()) return true;
     }
     return false;
   }
   if (process.env.CHECK_MIC === '1') {
-    console.log('[MIC]',await page.evaluate(checkMicrophone));
+    console.log('[MIC]', await page.evaluate(checkMicrophone));
   }
   let attempted = false;
-  page.on('popup',()=>console.log('[CHECK] Browser popup opened'));
+  page.on('popup', () => console.log('[CHECK] Browser popup opened'));
   report(waiting);
   while (!page.isClosed()) {
     await delay(interval);
     if (page.isClosed()) break;
     try {
-      if (!await incoming.count()) {
+      if (!(await incoming.count())) {
         attempted = false;
         report(waiting);
         continue;
       }
-      if (attempted || await activeCall()) continue;
-      if (await answer.count() !== 1) {
+      if (attempted || (await activeCall())) continue;
+      if ((await answer.count()) !== 1) {
         report('Incoming call detected, waiting for a unique answer button');
         continue;
       }
       report('Answering incoming call');
       await page.bringToFront();
-      const target = await answer.evaluate(el => {
-        const r = el.getBoundingClientRect();
-        const hit = document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-        return {
-          native: el.matches('button,input[type=button]'),
-          disabled: !!el.closest(':disabled,[aria-disabled="true"],[inert]'),
-          covered: !el.contains(hit),
-          modal: !!document.querySelector('dialog[open],[aria-modal=true]')
-        };
-      }, undefined, {timeout:1500});
-      console.log('[INPUT]',JSON.stringify(target));
+      const target = await answer.evaluate(
+        (el) => {
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return {
+            native: el.matches('button,input[type=button]'),
+            disabled: !!el.closest(':disabled,[aria-disabled="true"],[inert]'),
+            covered: !el.contains(hit),
+            modal: !!document.querySelector('dialog[open],[aria-modal=true]'),
+          };
+        },
+        undefined,
+        { timeout: 1500 },
+      );
+      console.log('[INPUT]', JSON.stringify(target));
       if (target.disabled || target.covered) {
         report('Answer disabled or covered, waiting for prompt');
         continue;
       }
       const before = await page.evaluate(callState);
-      console.log('[BEFORE]',JSON.stringify(before));
+      console.log('[BEFORE]', JSON.stringify(before));
       // Native controls support keyboard activation even during animation.
       // For custom controls use Playwright's checked pointer input.
-      if (target.native) await answer.press('Enter',{timeout:1500});
-      else await answer.click({timeout:3000});
+      if (target.native) await answer.press('Enter', { timeout: 1500 });
+      else await answer.click({ timeout: 3000 });
       attempted = true;
       report('Answer input sent, checking for active call');
       let previousCheck;
-      const deadline = Date.now()+15000;
+      const deadline = Date.now() + 15000;
       let gone = false;
-      while (!page.isClosed() && !await activeCall()) {
-        const ringing = await incoming.count() > 0;
+      while (!page.isClosed() && !(await activeCall())) {
+        const ringing = (await incoming.count()) > 0;
         const state = await page.evaluate(callState);
-        const check = JSON.stringify({...state,ringing,windows:page.context().pages().length});
+        const check = JSON.stringify({ ...state, ringing, windows: page.context().pages().length });
         if (check !== previousCheck) {
-          console.log('[CHECK]',check);
+          console.log('[CHECK]', check);
           previousCheck = check;
         }
         if (!ringing) gone = true;
@@ -100,47 +111,60 @@ export async function monitorCalls(page, {selectors, report, speech, greeting, a
         }
         await delay(interval);
       }
-      if (!attempted || page.isClosed() || !await activeCall()) continue;
+      if (!attempted || page.isClosed() || !(await activeCall())) continue;
       if (!speech) report('Connected, transcription off');
       const controller = new AbortController();
-      const listening = speech && handleSpeech({
-        speech,greeting,ai,emit,signal:controller.signal,report,
-        hangup:async()=>{
-          if(controller.signal.aborted)return;
-          const targets=[];
-          for(const p of page.context().pages()){
-            if(p.isClosed()||!p.url().startsWith('https://web.whatsapp.com/'))continue;
-            const target=controls(p,selectors).end;
-            const count=await target.count();
-            if(count>1){report('Automatic hangup skipped: ambiguous controls');return;}
-            if(count===1)targets.push(target);
+      const listening =
+        speech &&
+        handleSpeech({
+          speech,
+          greeting,
+          ai,
+          emit,
+          signal: controller.signal,
+          report,
+          hangup: async () => {
+            if (controller.signal.aborted) return;
+            const targets = [];
+            for (const p of page.context().pages()) {
+              if (p.isClosed() || !p.url().startsWith('https://web.whatsapp.com/')) continue;
+              const target = controls(p, selectors).end;
+              const count = await target.count();
+              if (count > 1) {
+                report('Automatic hangup skipped: ambiguous controls');
+                return;
+              }
+              if (count === 1) targets.push(target);
+            }
+            if (controller.signal.aborted || targets.length !== 1) {
+              report('Automatic hangup skipped: no unique control');
+              return;
+            }
+            await targets[0].click({ timeout: 3000 });
+            report('Automatic hangup requested after farewell');
+          },
+        }).catch((error) => {
+          if (!controller.signal.aborted) {
+            console.error('[SPEECH]', error.message);
+            report('Speech stopped for this call, check logs');
           }
-          if(controller.signal.aborted||targets.length!==1){report('Automatic hangup skipped: no unique control');return;}
-          await targets[0].click({timeout:3000});
-          report('Automatic hangup requested after farewell');
-        }
-      }).catch(error=>{
-        if (!controller.signal.aborted) {
-          console.error('[SPEECH]',error.message);
-          report('Speech stopped for this call, check logs');
-        }
-      });
+        });
       try {
         let misses = 0;
         while (!page.isClosed() && misses < 3) {
           await delay(interval);
-          misses = await activeCall() ? 0 : misses + 1;
+          misses = (await activeCall()) ? 0 : misses + 1;
         }
       } finally {
         controller.abort();
-        emit?.("end");
+        emit?.('end');
         await listening;
       }
       report('Call ended');
       attempted = false;
       report(waiting);
     } catch (error) {
-      if (!page.isClosed()) report('Call monitoring error - '+error.message.split('\n')[0]);
+      if (!page.isClosed()) report('Call monitoring error - ' + error.message.split('\n')[0]);
     }
   }
   report('Browser closed');

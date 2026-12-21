@@ -1,73 +1,303 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Doctor channeling · WhResponse</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f3f7f6;color:#153835;font:16px/1.45 system-ui}header{background:#103d39;color:white}
-nav,main{max-width:1120px;margin:auto;padding:22px}nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-a{color:inherit;text-decoration:none}nav a{padding:8px 14px;border-radius:30px}nav a:last-child{background:#cefae8;color:#103d39}
-h1{letter-spacing:-1.3px;margin:12px 0 4px}h2{font-size:19px;margin:0}p{margin:4px 0 18px;color:#4a6764}
-button,input{font:inherit;padding:10px 14px;border:1px solid #c6dbd5;border-radius:10px;background:white;color:inherit}button{cursor:pointer}
-button:hover:not(:disabled),button:focus-visible{outline:2px solid #098771}button:disabled{cursor:default}
-#days{display:flex;gap:8px;overflow:auto;padding:5px 3px 14px}#days button{white-space:nowrap;flex:1}
-.active,.primary{background:#006b59;color:white;border-color:#006b59}
-#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,295px),1fr));gap:16px;margin:18px 0}
-article,dialog{padding:20px;border:1px solid #dde8e4;border-radius:18px;background:white;box-shadow:0 5px 16px #103d3906;color:inherit}
-.slot{display:flex;width:100%;margin-top:8px;justify-content:space-between;gap:8px;text-align:left;align-items:center;background:#e7f8f0;color:#09674e;border-color:transparent}
-.slot:disabled{color:#576561;background:#f2f4f4}.slot span{overflow-wrap:anywhere;text-align:right;font-size:14px}.slot b{white-space:nowrap}
-small{font-size:13px}.label{color:#09674e;font-weight:700;letter-spacing:1.4px;font-size:12px}dialog{max-width:min(400px,94vw)}dialog::backdrop{background:#102d2b75}
-dialog input{width:100%;margin:10px 0 20px}#notice{color:#974809;font-weight:600}
-</style>
-<header><nav><strong>WhResponse</strong><div><a href="/">QR &amp; calls</a><a href="/hospital">Doctor channeling</a></div></nav></header>
-<main><div class="row"><div><div class="label">DEMO HOSPITAL · SRI LANKA</div><h1>Doctor channeling</h1>
-<p>Colombo time · Fictional patients only · No payment</p></div><input aria-label="Appointment date" id="date" type="date"></div>
-<div id="days"></div><div class="row"><strong id="count"></strong><small id="sync"></small></div>
-<div role="status" id="notice"></div><div id="cards"></div>
-<article><h2>Try a phone booking</h2><p>Ask “Is Dr Maya free tomorrow at 9 AM?” Give a test name, listen to the details and say “Yes”. Choose tomorrow above to see the reservation.</p>
-<small>The 10 AM slots are sample bookings. Select a green time to reserve from this page.</small></article></main>
-<dialog><form><h2>Reserve appointment</h2><p id="chosen"></p><label>Test first name<input id="patient" required maxlength="50" autocomplete="off"></label>
-<div class="row"><button type="button" id="close">Cancel</button><button class="primary">Confirm booking</button></div></form></dialog>
-<script>
-const $=id=>document.getElementById(id), dialog=document.querySelector('dialog');
-let selection,version=0;
-function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
-function clock(t){const h=Number(t.slice(0,2));return (h%12)+':00 '+(h<12?'AM':'PM')}
-function label(d){return new Date(d+'T12:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})}
-async function load(date=$('date').value){
- const seq=++version;
- try{
- const r=await fetch('/api/schedule?date='+encodeURIComponent(date));
- if(!r.ok)throw Error();
- const data=await r.json();if(seq!==version)return;
- const {dates,doctors}=data;
- const changed=$('date').min!==dates[0]||$('date').value!==data.date||$('days').dataset.date!==data.date;
- Object.assign($('date'),{min:dates[0],max:dates.at(-1),value:data.date});
- if(changed){
- $('days').dataset.date=data.date;
- $('days').replaceChildren(...dates.map((d,i)=>{const b=el('button',i===0?'Today':i===1?'Tomorrow':label(d));if(d===data.date)b.className='active';b.onclick=()=>load(d);return b}));
- }
- let available=0;
- const cards=doctors.map(d=>{
- const card=el('article','');card.append(el('h2','Dr '+d.name),el('p',d.field));
- for(const slot of d.slots){
- const b=el('button','');b.className='slot';b.disabled=!slot.free;
- const info=slot.booking;
- const status=info?info.name+' · '+info.source+' · '+info.ref:slot.past?'Past':'Available';
- b.append(el('b',clock(slot.time)),el('span',status));
- if(slot.free)available++;
- b.onclick=()=>{selection={date:data.date,doctor:d.id,time:slot.time};$('chosen').textContent='Dr '+d.name+' · '+label(data.date)+' · '+clock(slot.time);$('patient').value='';dialog.showModal();$('patient').focus()};
- card.append(b);
- }return card});
- $('cards').replaceChildren(...cards);
- $('count').textContent=label(data.date)+' · '+available+' slots available';
- $('sync').textContent='Updated '+new Date().toLocaleTimeString();
- }catch{if(seq===version)$('sync').textContent='Refresh failed. Check connection.'}
-}
-$('date').onchange=()=>load();$('close').onclick=()=>dialog.close();
-document.querySelector('form').onsubmit=async e=>{
- e.preventDefault();dialog.close();
- try{
- const r=await fetch('/api/schedule',{method:'POST',headers:{'Content-Type':'application/json','X-WhResponse':'reserve'},body:JSON.stringify({...selection,name:$('patient').value})});
- $('notice').textContent=r.ok?'Reserved · '+(await r.json()).ref:'Could not reserve. Check the name and slot availability.';
- }catch{$('notice').textContent='Check the schedule before trying again.'}load();
-};
-load();setInterval(()=>{if(!document.hidden&&!dialog.open)load()},5000);
-</script></html>
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Doctor channeling · WhResponse</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f3f7f6;
+      color: #153835;
+      font: 16px/1.45 system-ui;
+    }
+    header {
+      background: #103d39;
+      color: white;
+    }
+    nav,
+    main {
+      max-width: 1120px;
+      margin: auto;
+      padding: 22px;
+    }
+    nav,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+    nav a {
+      padding: 8px 14px;
+      border-radius: 30px;
+    }
+    nav a:last-child {
+      background: #cefae8;
+      color: #103d39;
+    }
+    h1 {
+      letter-spacing: -1.3px;
+      margin: 12px 0 4px;
+    }
+    h2 {
+      font-size: 19px;
+      margin: 0;
+    }
+    p {
+      margin: 4px 0 18px;
+      color: #4a6764;
+    }
+    button,
+    input {
+      font: inherit;
+      padding: 10px 14px;
+      border: 1px solid #c6dbd5;
+      border-radius: 10px;
+      background: white;
+      color: inherit;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover:not(:disabled),
+    button:focus-visible {
+      outline: 2px solid #098771;
+    }
+    button:disabled {
+      cursor: default;
+    }
+    #days {
+      display: flex;
+      gap: 8px;
+      overflow: auto;
+      padding: 5px 3px 14px;
+    }
+    #days button {
+      white-space: nowrap;
+      flex: 1;
+    }
+    .active,
+    .primary {
+      background: #006b59;
+      color: white;
+      border-color: #006b59;
+    }
+    #cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 295px), 1fr));
+      gap: 16px;
+      margin: 18px 0;
+    }
+    article,
+    dialog {
+      padding: 20px;
+      border: 1px solid #dde8e4;
+      border-radius: 18px;
+      background: white;
+      box-shadow: 0 5px 16px #103d3906;
+      color: inherit;
+    }
+    .slot {
+      display: flex;
+      width: 100%;
+      margin-top: 8px;
+      justify-content: space-between;
+      gap: 8px;
+      text-align: left;
+      align-items: center;
+      background: #e7f8f0;
+      color: #09674e;
+      border-color: transparent;
+    }
+    .slot:disabled {
+      color: #576561;
+      background: #f2f4f4;
+    }
+    .slot span {
+      overflow-wrap: anywhere;
+      text-align: right;
+      font-size: 14px;
+    }
+    .slot b {
+      white-space: nowrap;
+    }
+    small {
+      font-size: 13px;
+    }
+    .label {
+      color: #09674e;
+      font-weight: 700;
+      letter-spacing: 1.4px;
+      font-size: 12px;
+    }
+    dialog {
+      max-width: min(400px, 94vw);
+    }
+    dialog::backdrop {
+      background: #102d2b75;
+    }
+    dialog input {
+      width: 100%;
+      margin: 10px 0 20px;
+    }
+    #notice {
+      color: #974809;
+      font-weight: 600;
+    }
+  </style>
+  <header>
+    <nav>
+      <strong>WhResponse</strong>
+      <div><a href="/">QR &amp; calls</a><a href="/hospital">Doctor channeling</a></div>
+    </nav>
+  </header>
+  <main>
+    <div class="row">
+      <div>
+        <div class="label">DEMO HOSPITAL · SRI LANKA</div>
+        <h1>Doctor channeling</h1>
+        <p>Colombo time · Fictional patients only · No payment</p>
+      </div>
+      <input aria-label="Appointment date" id="date" type="date" />
+    </div>
+    <div id="days"></div>
+    <div class="row"><strong id="count"></strong><small id="sync"></small></div>
+    <div role="status" id="notice"></div>
+    <div id="cards"></div>
+    <article>
+      <h2>Try a phone booking</h2>
+      <p>
+        Ask “Is Dr Maya free tomorrow at 9 AM?” Give a test name, listen to the details and say
+        “Yes”. Choose tomorrow above to see the reservation.
+      </p>
+      <small
+        >The 10 AM slots are sample bookings. Select a green time to reserve from this page.</small
+      >
+    </article>
+  </main>
+  <dialog>
+    <form>
+      <h2>Reserve appointment</h2>
+      <p id="chosen"></p>
+      <label
+        >Test first name<input id="patient" required maxlength="50" autocomplete="off"
+      /></label>
+      <div class="row">
+        <button type="button" id="close">Cancel</button
+        ><button class="primary">Confirm booking</button>
+      </div>
+    </form>
+  </dialog>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      dialog = document.querySelector('dialog');
+    let selection,
+      version = 0;
+    function el(tag, text) {
+      const e = document.createElement(tag);
+      e.textContent = text;
+      return e;
+    }
+    function clock(t) {
+      const h = Number(t.slice(0, 2));
+      return (h % 12) + ':00 ' + (h < 12 ? 'AM' : 'PM');
+    }
+    function label(d) {
+      return new Date(d + 'T12:00Z').toLocaleDateString('en-GB', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+        timeZone: 'UTC',
+      });
+    }
+    async function load(date = $('date').value) {
+      const seq = ++version;
+      try {
+        const r = await fetch('/api/schedule?date=' + encodeURIComponent(date));
+        if (!r.ok) throw Error();
+        const data = await r.json();
+        if (seq !== version) return;
+        const { dates, doctors } = data;
+        const changed =
+          $('date').min !== dates[0] ||
+          $('date').value !== data.date ||
+          $('days').dataset.date !== data.date;
+        Object.assign($('date'), { min: dates[0], max: dates.at(-1), value: data.date });
+        if (changed) {
+          $('days').dataset.date = data.date;
+          $('days').replaceChildren(
+            ...dates.map((d, i) => {
+              const b = el('button', i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : label(d));
+              if (d === data.date) b.className = 'active';
+              b.onclick = () => load(d);
+              return b;
+            }),
+          );
+        }
+        let available = 0;
+        const cards = doctors.map((d) => {
+          const card = el('article', '');
+          card.append(el('h2', 'Dr ' + d.name), el('p', d.field));
+          for (const slot of d.slots) {
+            const b = el('button', '');
+            b.className = 'slot';
+            b.disabled = !slot.free;
+            const info = slot.booking;
+            const status = info
+              ? info.name + ' · ' + info.source + ' · ' + info.ref
+              : slot.past
+                ? 'Past'
+                : 'Available';
+            b.append(el('b', clock(slot.time)), el('span', status));
+            if (slot.free) available++;
+            b.onclick = () => {
+              selection = { date: data.date, doctor: d.id, time: slot.time };
+              $('chosen').textContent =
+                'Dr ' + d.name + ' · ' + label(data.date) + ' · ' + clock(slot.time);
+              $('patient').value = '';
+              dialog.showModal();
+              $('patient').focus();
+            };
+            card.append(b);
+          }
+          return card;
+        });
+        $('cards').replaceChildren(...cards);
+        $('count').textContent = label(data.date) + ' · ' + available + ' slots available';
+        $('sync').textContent = 'Updated ' + new Date().toLocaleTimeString();
+      } catch {
+        if (seq === version) $('sync').textContent = 'Refresh failed. Check connection.';
+      }
+    }
+    $('date').onchange = () => load();
+    $('close').onclick = () => dialog.close();
+    document.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      dialog.close();
+      try {
+        const r = await fetch('/api/schedule', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-WhResponse': 'reserve' },
+          body: JSON.stringify({ ...selection, name: $('patient').value }),
+        });
+        $('notice').textContent = r.ok
+          ? 'Reserved · ' + (await r.json()).ref
+          : 'Could not reserve. Check the name and slot availability.';
+      } catch {
+        $('notice').textContent = 'Check the schedule before trying again.';
+      }
+      load();
+    };
+    load();
+    setInterval(() => {
+      if (!document.hidden && !dialog.open) load();
+    }, 5000);
+  </script>
+</html>

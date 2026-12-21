@@ -1,184 +1,296 @@
-import {languageSelector} from './language.js';
-import {geminiText,geminiVoice,failover} from './gemini.js';
-import {conversation,streamReply} from './assistant.js';
-import {spawn} from 'node:child_process';
-import {setTimeout as delay} from 'node:timers/promises';
-import {keepListening} from './lifecycle.js';
-import {transcribe} from './audio.js';
+import { languageSelector } from './language.js';
+import { geminiText, geminiVoice, failover } from './gemini.js';
+import { conversation, streamReply } from './assistant.js';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { keepListening } from './lifecycle.js';
+import { transcribe } from './audio.js';
 
-export function greetingOptions(language, env=process.env) {
+export function greetingOptions(language, env = process.env) {
   const sinhala = language === 'si-LK';
   return {
     voice: env.GREETING_VOICE || (sinhala ? 'si-LK-ThiliniNeural' : 'en-US-JennyNeural'),
-    text: env.GREETING_TEXT || (sinhala
-      ? 'සුබ උදෑසනක්! ඔබට සහාය වන්නේ කෙසේද?'
-      : 'Hello! Your words will be transcribed. Please speak now.')
+    text:
+      env.GREETING_TEXT ||
+      (sinhala
+        ? 'සුබ උදෑසනක්! ඔබට සහාය වන්නේ කෙසේද?'
+        : 'Hello! Your words will be transcribed. Please speak now.'),
   };
 }
 
 // Use the regional REST endpoint for greetings and replies so the VPS
 // can report an actionable HTTP status without printing credentials.
-export async function synthesizeGreeting({key,region}, {voice,text,signal,rate=0}, request=fetch) {
+export async function synthesizeGreeting(
+  { key, region },
+  { voice, text, signal, rate = 0 },
+  request = fetch,
+) {
   if (!/^[a-z0-9]+$/.test(region)) throw Error('Use a region code such as eastasia');
   const locale = voice.match(/^([a-z]{2,3}-[A-Z]{2})-[a-zA-Z0-9:-]+$/)?.[1];
   if (!locale) throw Error('Invalid GREETING_VOICE name');
-  const escaped = text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-  if (!Number.isInteger(rate) || Math.abs(rate)>30) throw Error('REPLY_RATE must be an integer from -30 to 30');
-  const spoken=rate ? `<prosody rate="${rate>0?'+':''}${rate}%">${escaped}</prosody>` : escaped;
+  const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  if (!Number.isInteger(rate) || Math.abs(rate) > 30)
+    throw Error('REPLY_RATE must be an integer from -30 to 30');
+  const spoken = rate
+    ? `<prosody rate="${rate > 0 ? '+' : ''}${rate}%">${escaped}</prosody>`
+    : escaped;
   const body = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${locale}"><voice name="${voice}">${spoken}</voice></speak>`;
   const hints = {
-    400:'Check the greeting text and voice for this region',
-    401:'Check that the Speech key and region belong to the same resource',
-    403:'Check resource access, key authentication and network restrictions',
-    429:'Speech rate limit or capacity reached. Retry later'
+    400: 'Check the greeting text and voice for this region',
+    401: 'Check that the Speech key and region belong to the same resource',
+    403: 'Check resource access, key authentication and network restrictions',
+    429: 'Speech rate limit or capacity reached. Retry later',
   };
-  const timeout=AbortSignal.timeout(20000);
+  const timeout = AbortSignal.timeout(20000);
   let response;
   try {
     response = await request(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
-      method:'POST', redirect:'error', signal:signal ? AbortSignal.any([signal,timeout]) : timeout, body,
-      headers:{
-        'Ocp-Apim-Subscription-Key':key.trim(),
-        'Content-Type':'application/ssml+xml',
-        'X-Microsoft-OutputFormat':'raw-16khz-16bit-mono-pcm',
-        'User-Agent':'WhResponse'
-      }
+      method: 'POST',
+      redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      body,
+      headers: {
+        'Ocp-Apim-Subscription-Key': key.trim(),
+        'Content-Type': 'application/ssml+xml',
+        'X-Microsoft-OutputFormat': 'raw-16khz-16bit-mono-pcm',
+        'User-Agent': 'WhResponse',
+      },
     });
   } catch (error) {
-    if (error.name==='TimeoutError') throw Error('Azure greeting timed out');
+    if (error.name === 'TimeoutError') throw Error('Azure greeting timed out');
     throw Error('Cannot reach Azure Speech. Check region, DNS and outbound HTTPS');
   }
   if (!response.ok) {
     await response.body?.cancel();
-    throw Error(`Azure greeting HTTP ${response.status} (${region}). ${hints[response.status] || 'Check Azure Speech service availability'}`);
+    throw Error(
+      `Azure greeting HTTP ${response.status} (${region}). ${hints[response.status] || 'Check Azure Speech service availability'}`,
+    );
   }
   const audio = Buffer.from(await response.arrayBuffer());
-  if (!audio.length || audio.length%2 || !/^(audio[/]|application[/]octet-stream)/i.test(response.headers.get('content-type'))) {
+  if (
+    !audio.length ||
+    audio.length % 2 ||
+    !/^(audio[/]|application[/]octet-stream)/i.test(response.headers.get('content-type'))
+  ) {
     throw Error('Azure returned invalid greeting audio');
   }
   return audio;
 }
 
-export function playGreeting(audio,signal) {
-  const {pcm,rate}=Buffer.isBuffer(audio)?{pcm:audio,rate:16000}:audio;
+export function playGreeting(audio, signal) {
+  const { pcm, rate } = Buffer.isBuffer(audio) ? { pcm: audio, rate: 16000 } : audio;
   signal.throwIfAborted();
-  return new Promise((resolve,reject)=>{
-    const player = spawn('pacat', ['--playback','--device=wa_mic','--raw',
-      '--format=s16le','--rate='+rate,'--channels=1','--latency-msec=80'],
-      {signal,stdio:['pipe','ignore','inherit'],timeout:5000+Math.ceil(pcm.length*500/rate)});
-    player.once('error',reject);
-    player.stdin.on('error',reject);
-    player.once('close',code=>code===0 ? resolve() : reject(Error('Greeting playback failed')));
+  return new Promise((resolve, reject) => {
+    const player = spawn(
+      'pacat',
+      [
+        '--playback',
+        '--device=wa_mic',
+        '--raw',
+        '--format=s16le',
+        '--rate=' + rate,
+        '--channels=1',
+        '--latency-msec=80',
+      ],
+      {
+        signal,
+        stdio: ['pipe', 'ignore', 'inherit'],
+        timeout: 5000 + Math.ceil((pcm.length * 500) / rate),
+      },
+    );
+    player.once('error', reject);
+    player.stdin.on('error', reject);
+    player.once('close', (code) =>
+      code === 0 ? resolve() : reject(Error('Greeting playback failed')),
+    );
     player.stdin.end(pcm);
   });
 }
 
-export async function handleSpeech({speech,greeting,signal,report,
-  ai,emit=()=>{},ask,hangup,synthesize=synthesizeGreeting,
-  play=playGreeting,recognize=transcribe,settleMs=800,log=console.log}) {
+export async function handleSpeech({
+  speech,
+  greeting,
+  signal,
+  report,
+  ai,
+  emit = () => {},
+  ask,
+  hangup,
+  synthesize = synthesizeGreeting,
+  play = playGreeting,
+  recognize = transcribe,
+  settleMs = 800,
+  log = console.log,
+}) {
   if (greeting) {
     report('Connected, playing greeting');
-    await delay(settleMs,undefined,{signal});
-    await play(greeting,signal);
+    await delay(settleMs, undefined, { signal });
+    await play(greeting, signal);
   }
   if (signal.aborted) return;
   report('Connected, listening for speech');
-  const selectLanguage=languageSelector(speech?.language);
-  const route=failover(log);
-  const azureAsk=ask||streamReply;
-  let currentReply, idleTimer, idleStart=0, lastSpoken, lastLocale, idleVersion=0;
-  function clearIdle(){clearTimeout(idleTimer);idleVersion++;idleStart=0;}
-  signal.addEventListener('abort',clearIdle,{once:true});
-  function armIdle(){
-    if(!clinic||!hangup||signal.aborted||!lastSpoken)return;
+  const selectLanguage = languageSelector(speech?.language);
+  const route = failover(log);
+  const azureAsk = ask || streamReply;
+  let currentReply,
+    idleTimer,
+    idleStart = 0,
+    lastSpoken,
+    lastLocale,
+    idleVersion = 0;
+  function clearIdle() {
     clearTimeout(idleTimer);
-    if(!idleStart)idleStart=Date.now();
-    const version=idleVersion;
-    idleTimer=setTimeout(async()=>{
-      if(signal.aborted||version!==idleVersion)return;
-      try{
-        if(Date.now()-idleStart>=30000){
-          await speakReply(lastLocale==='si-LK'?'ඔබට සුබ දවසක්!':'I’ll end the call for now. Thank you for calling.',lastLocale);
-          if(!signal.aborted&&version===idleVersion)await hangup();
-          return;
+    idleVersion++;
+    idleStart = 0;
+  }
+  signal.addEventListener('abort', clearIdle, { once: true });
+  function armIdle() {
+    if (!clinic || !hangup || signal.aborted || !lastSpoken) return;
+    clearTimeout(idleTimer);
+    if (!idleStart) idleStart = Date.now();
+    const version = idleVersion;
+    idleTimer = setTimeout(
+      async () => {
+        if (signal.aborted || version !== idleVersion) return;
+        try {
+          if (Date.now() - idleStart >= 30000) {
+            await speakReply(
+              lastLocale === 'si-LK'
+                ? 'ඔබට සුබ දවසක්!'
+                : 'I’ll end the call for now. Thank you for calling.',
+              lastLocale,
+            );
+            if (!signal.aborted && version === idleVersion) await hangup();
+            return;
+          }
+          await speakReply(lastSpoken, lastLocale);
+          if (version === idleVersion) armIdle();
+        } catch (e) {
+          if (!signal.aborted) log('[AI] Idle reminder failed', e.message);
         }
-        await speakReply(lastSpoken,lastLocale);
-        if(version===idleVersion)armIdle();
-      }catch(e){if(!signal.aborted)log('[AI] Idle reminder failed',e.message);}
-    },Math.min(5000,Math.max(0,30000-(Date.now()-idleStart))));
+      },
+      Math.min(5000, Math.max(0, 30000 - (Date.now() - idleStart))),
+    );
   }
   function interrupt(text) {
-    if (currentReply && !clinic?.confirming() && text.trim() && process.env.BARGE_IN!=='0') currentReply.abort();
+    if (currentReply && !clinic?.confirming() && text.trim() && process.env.BARGE_IN !== '0')
+      currentReply.abort();
   }
-  const booking=ai?.clinic ? await import('../extras/hospital/booking.js') : null;
-  const clinic=booking?.channelSession(ai.clinic,ai);
-  const submit=ai && conversation({
-    onIdle:armIdle,
-    config:ai,language:speech.language,signal,log,emit,
-    ask:async (config,messages,signal,delta,language)=>{
-      if (clinic) return clinic.answer(messages.at(-1).content,language,signal);
-      const azure=()=>azureAsk(config,messages,signal,delta);
-      if (!ai.geminiKey) return azure();
-      return route('text',signal,3000,async attempt=>{
-        const answer=await geminiText(ai.geminiKey,messages,attempt);
-        attempt.throwIfAborted();
-        const sinhala=language==='si-LK';
-        if ((sinhala && !/[\u0d80-\u0dff]/.test(answer)) ||
-            (!sinhala && !/[A-Za-z]/.test(answer))) throw Error('Language mismatch');
-        delta(answer);
-        return answer;
-      },azure);
-    },
-    speak:async(text,language)=>{lastSpoken=text;lastLocale=language;return speakReply(text,language);}
-  });
-  async function speakReply(text,language){
-      const configured=process.env.REPLY_VOICE || process.env.GREETING_VOICE;
-      const voice=configured?.startsWith(language+'-') ? configured : greetingOptions(language,{}).voice;
-      const rate=Number(process.env.REPLY_RATE ?? (language==='si-LK' ? 4 : 0));
-      const turn=new AbortController();
-      currentReply=turn;
-      const playback=AbortSignal.any([signal,turn.signal]);
-      try {
-        const azure=()=>synthesize(speech,{voice,text,signal:playback,rate});
-        const pcm=ai.geminiKey ? await route('voice',playback,4000,
-          attempt=>geminiVoice(ai.geminiKey,text,language,attempt),azure) : await azure();
-        playback.throwIfAborted();
-        clinic?.playing();
-        await play(pcm,playback);
-        clinic?.played();
-        if(hangup && clinic?.shouldHangup(text) && process.env.AUTO_HANGUP!=='0'){
-          await delay(500,undefined,{signal:playback});
-          if(clinic.shouldHangup(text)){lastSpoken=undefined;await hangup();}
+  const booking = ai?.clinic ? await import('../extras/hospital/booking.js') : null;
+  const clinic = booking?.channelSession(ai.clinic, ai);
+  const submit =
+    ai &&
+    conversation({
+      onIdle: armIdle,
+      config: ai,
+      language: speech.language,
+      signal,
+      log,
+      emit,
+      ask: async (config, messages, signal, delta, language) => {
+        if (clinic) return clinic.answer(messages.at(-1).content, language, signal);
+        const azure = () => azureAsk(config, messages, signal, delta);
+        if (!ai.geminiKey) return azure();
+        return route(
+          'text',
+          signal,
+          3000,
+          async (attempt) => {
+            const answer = await geminiText(ai.geminiKey, messages, attempt);
+            attempt.throwIfAborted();
+            const sinhala = language === 'si-LK';
+            if (
+              (sinhala && !/[\u0d80-\u0dff]/.test(answer)) ||
+              (!sinhala && !/[A-Za-z]/.test(answer))
+            )
+              throw Error('Language mismatch');
+            delta(answer);
+            return answer;
+          },
+          azure,
+        );
+      },
+      speak: async (text, language) => {
+        lastSpoken = text;
+        lastLocale = language;
+        return speakReply(text, language);
+      },
+    });
+  async function speakReply(text, language) {
+    const configured = process.env.REPLY_VOICE || process.env.GREETING_VOICE;
+    const voice = configured?.startsWith(language + '-')
+      ? configured
+      : greetingOptions(language, {}).voice;
+    const rate = Number(process.env.REPLY_RATE ?? (language === 'si-LK' ? 4 : 0));
+    const turn = new AbortController();
+    currentReply = turn;
+    const playback = AbortSignal.any([signal, turn.signal]);
+    try {
+      const azure = () => synthesize(speech, { voice, text, signal: playback, rate });
+      const pcm = ai.geminiKey
+        ? await route(
+            'voice',
+            playback,
+            4000,
+            (attempt) => geminiVoice(ai.geminiKey, text, language, attempt),
+            azure,
+          )
+        : await azure();
+      playback.throwIfAborted();
+      clinic?.playing();
+      await play(pcm, playback);
+      clinic?.played();
+      if (hangup && clinic?.shouldHangup(text) && process.env.AUTO_HANGUP !== '0') {
+        await delay(500, undefined, { signal: playback });
+        if (clinic.shouldHangup(text)) {
+          lastSpoken = undefined;
+          await hangup();
         }
-        return false;
-      } catch(error) {
-        if (!turn.signal.aborted || signal.aborted) throw error;
-        log('[AI] Paused for caller');
-        return true;
-      } finally {
-        clinic?.stopped();
-        currentReply=undefined;
       }
+      return false;
+    } catch (error) {
+      if (!turn.signal.aborted || signal.aborted) throw error;
+      log('[AI] Paused for caller');
+      return true;
+    } finally {
+      clinic?.stopped();
+      currentReply = undefined;
     }
-  if(clinic){lastLocale=speech.language;lastSpoken=lastLocale==='si-LK'?'ඔබට සහාය වන්නේ කෙසේද?':'How can I help you?';armIdle();}
+  }
+  if (clinic) {
+    lastLocale = speech.language;
+    lastSpoken = lastLocale === 'si-LK' ? 'ඔබට සහාය වන්නේ කෙසේද?' : 'How can I help you?';
+    armIdle();
+  }
   await keepListening({
     signal,
-    recognize:signal=>recognize({...speech,signal,phrases:booking?.clinicPhrases||[],
-      onPartial:ai ? text=>{if (!signal.aborted) {interrupt(text);emit('partial',text);}} : undefined,
-      onText:(text,detected)=>{
-        if (signal.aborted || !text.trim()) return;
-        clearIdle();
-        clinic?.received();
-        interrupt(text);
-        log('[USER]',text);
-        emit('user',text);
-        if (submit) {
-          const language=speech.bilingual?selectLanguage(text,detected):speech.language;
-          if (speech.bilingual) log('[Language]',detected||'unknown','→',language);
-          void submit(text,language);
-        }
-      }
-    }),
-    onError:error=>console.error('[STT] Retrying',error.message)
+    recognize: (signal) =>
+      recognize({
+        ...speech,
+        signal,
+        phrases: booking?.clinicPhrases || [],
+        onPartial: ai
+          ? (text) => {
+              if (!signal.aborted) {
+                interrupt(text);
+                emit('partial', text);
+              }
+            }
+          : undefined,
+        onText: (text, detected) => {
+          if (signal.aborted || !text.trim()) return;
+          clearIdle();
+          clinic?.received();
+          interrupt(text);
+          log('[USER]', text);
+          emit('user', text);
+          if (submit) {
+            const language = speech.bilingual ? selectLanguage(text, detected) : speech.language;
+            if (speech.bilingual) log('[Language]', detected || 'unknown', '→', language);
+            void submit(text, language);
+          }
+        },
+      }),
+    onError: (error) => console.error('[STT] Retrying', error.message),
   });
 }
