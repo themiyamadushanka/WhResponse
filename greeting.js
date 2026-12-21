@@ -89,7 +89,7 @@ export async function handleSpeech({speech,greeting,signal,report,
   const azureAsk=ask||streamReply;
   let currentReply;
   function interrupt(text) {
-    if (currentReply && text.trim() && process.env.BARGE_IN!=='0') currentReply.abort();
+    if (currentReply && !clinic?.confirming() && text.trim() && process.env.BARGE_IN!=='0') currentReply.abort();
   }
   const clinic=ai?.clinic && channelSession(ai.clinic,ai);
   const submit=ai && conversation({
@@ -120,6 +120,7 @@ export async function handleSpeech({speech,greeting,signal,report,
         const pcm=ai.geminiKey ? await route('voice',playback,4000,
           attempt=>geminiVoice(ai.geminiKey,text,language,attempt),azure) : await azure();
         playback.throwIfAborted();
+        clinic?.playing();
         await play(pcm,playback);
         clinic?.played();
         return false;
@@ -128,6 +129,7 @@ export async function handleSpeech({speech,greeting,signal,report,
         log('[AI] Paused for caller');
         return true;
       } finally {
+        clinic?.stopped();
         currentReply=undefined;
       }
     }

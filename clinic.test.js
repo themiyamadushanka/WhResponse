@@ -115,3 +115,58 @@ test('phone audio handler reads back a simulated Azure extraction and commits on
   assert.match(replies[1],/වෙන් කළා/);
   assert.equal(store.slot('maya',date,'09:00').booking.name,'නිමල්');
 });
+
+test('Yeah, book it during the spoken question saves the corrected name without another extraction',{timeout:3000},async t=>{
+  const {handleSpeech}=await import('./greeting.js');
+  const {dir}=fixture(t);
+  const store=schedule(dir,()=>new Date('2026-12-21T05:00Z'));
+  const turns=[
+    ['Doctor Kamal tomorrow',{doctor:'kamal',date:'2026-12-22'}],
+    ['I just want 25th December.',{date:'2026-12-25'}],
+    ['Can I reserve 3:00 PM?',{time:'15:00'}],
+    ['Umm, my name is David.',{name:'David'}],
+    ['Damian.',{name:'Damian'}]
+  ];
+  const c=new AbortController(),replies=[];
+  let handlers;
+  t.mock.method(globalThis,'fetch',async(_,opts)=>{
+    const [text,fields]=turns.shift();
+    assert.equal(JSON.parse(opts.body).messages.at(-1).content,text);
+    const event={choices:[{finish_reason:'stop',delta:{content:JSON.stringify(fields)}}]};
+    return new Response('data: '+JSON.stringify(event)+'\n\ndata: [DONE]\n');
+  });
+  await handleSpeech({ai:{clinic:store,model:'demo'},speech:{language:'en-US'},signal:c.signal,
+    report:()=>{},log:()=>{},
+    recognize:async input=>{
+      handlers=input;
+      const done=once(c.signal,'abort');
+      input.onText(turns[0][0]);
+      await done;
+    },
+    synthesize:async(_,{text})=>text,
+    play:async(text,signal)=>{
+      replies.push(text);
+      if(turns.length) setImmediate(()=>handlers.onText(turns[0][0]));
+      else if(replies.length===5){
+        handlers.onPartial('Yeah');
+        handlers.onText('Yeah, book it.');
+        assert.equal(signal.aborted,false);
+        assert.equal(store.slot('kamal','2026-12-25','15:00').free,true);
+      } else c.abort();
+    }
+  });
+  assert.match(replies[3],/David.*Shall/);
+  assert.match(replies[4],/Damian.*Shall/);
+  assert.match(replies[5],/confirmed.*Kamal.*December 25.*3 PM.*Damian/);
+  assert.equal(store.slot('kamal','2026-12-25','15:00').booking.name,'Damian');
+  assert.equal(fetch.mock.calls.length,5);
+});
+
+test('interrupted or failed readback cannot authorize a reservation',async t=>{
+  const {store}=fixture(t);
+  const call=channelSession(store,{},()=>request);
+  await call.answer('Book Maya for Nimal','en-US',signal);
+  call.playing();call.received();call.stopped();
+  assert.match(await call.answer('Yeah, book it.','en-US',signal),/Shall/);
+  assert.ok(store.slot('maya',date,'09:00').free);
+});

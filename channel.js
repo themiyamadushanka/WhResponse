@@ -22,16 +22,22 @@ Current context: ${JSON.stringify(state)}`;
   const raw=await streamReply(config,[{role:'developer',content:prompt},{role:'user',content:text}],signal,()=>{});
   try {return JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g,''))||{};} catch{return {};}
 }
-const yes=/^(?:yes(?: please| confirm| book it| go ahead)?|confirm(?: it)?|book it|ඔව්(?: හරි| බුක් කරන්න| වෙන් කරන්න)?|හරි|වෙන් කරන්න|තහවුරු කරන්න)$/iu;
+const yes=/^(?:(?:yes|yeah|yep)(?: please| confirm(?: it)?| book it| go ahead(?: and book it)?)?(?: please)?|confirm(?: it)?|(?:please )?book it(?: please)?|ඔව්(?: හරි| බුක් කරන්න| වෙන් කරන්න)?|හරි|වෙන් කරන්න|තහවුරු කරන්න)$/iu;
 export function channelSession(store,config,extract=interpret){
   let state={},pending=false,heard=false,booked,sequence=0,readback;
   function received(){sequence++;}
-  function played(){heard=pending && readback===sequence;}
+  // Queue answers spoken during the readback. Only commit after playback
+  // succeeds, and never count a yes received before the audio started.
+  let reading=false;
+  function playing(){reading=pending && readback===sequence;}
+  function played(){heard=pending && (reading || readback===sequence);reading=false;}
+  function stopped(){reading=false;}
+  function confirming(){return pending && !heard;}
   async function answer(text,locale,signal){
     const turn=sequence;
     const si=locale==='si-LK';
     const say=(a,b)=>si?a:b;
-    const clean=text.trim().replace(/[.,!?]/g,'').trim();
+    const clean=text.trim().replace(/[.,!?]+/g,' ').replace(/\s+/g,' ').trim();
     const details=()=>{
       const d=doctors.find(d=>d.id===state.doctor);
       return [say('ඩොක්ටර් '+d.si,'Dr '+d.name),spokenDate(state.date,si),spokenTime(state.time,si),state.name].join(', ');
@@ -47,7 +53,10 @@ export function channelSession(store,config,extract=interpret){
       signal.throwIfAborted();
       pending=heard=false;
       booked=store.reserve(state);
-      if(booked)return done();
+      if(booked){
+        console.log('[Clinic] Booking saved',booked.ref);
+        return done();
+      }
       state.time=null;
       return say('ඒ වෙලාව දැන් ගන්න බැහැ. වෙන වෙලාවක් කියන්න.','That time is no longer available. Please choose another.');
     }
@@ -83,7 +92,9 @@ export function channelSession(store,config,extract=interpret){
     if(input.doctor && input.doctor!==state.doctor){state.doctor=input.doctor;state.time=null;state.offered=[];}
     if(input.date && input.date!==state.date){state.date=input.date;state.time=null;state.offered=[];}
     if(input.time)state.time=input.time;
-    if(input.name)state.name=validName(input.name) && text.toLowerCase().includes(input.name.trim().toLowerCase()) ? input.name.trim():null;
+    if(validName(input.name) && text.toLowerCase().includes(input.name.trim().toLowerCase())) {
+      state.name=input.name.trim();
+    }
     const doc=doctors.find(d=>d.id===state.doctor);
     if(!doc)return say('කාවද චැනල් කරන්න ඕනේ? ඩොක්ටර් මායා, කමල්, නැත්නම් නිලූ?','Who would you like to see, Dr Maya, Dr Kamal or Dr Nilu?');
     if(!state.date)return say('කවදාටද ඕනේ? අදද, හෙටද?','Which day would you like?');
@@ -104,5 +115,5 @@ export function channelSession(store,config,extract=interpret){
     if(!state.name)return label+', '+spokenTime(state.time,si)+say('ට ඉඩ තියෙනවා. කාගේ නමටද වෙන් කරන්න ඕනේ?',' is free. What first name should I use for the booking?');
     return confirm();
   }
-  return {answer,played,received};
+  return {answer,playing,played,stopped,confirming,received};
 }
