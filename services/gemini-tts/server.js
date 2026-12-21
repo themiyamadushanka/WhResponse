@@ -1,3 +1,4 @@
+import { interpreter } from './intent.js';
 import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
@@ -5,6 +6,7 @@ const { GEMINI_API_KEY, TTS_BEARER_TOKEN, PORT = '10000',
   GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts' } = process.env;
 
 const keys = [...new Set((process.env.GEMINI_API_KEYS || GEMINI_API_KEY || '').split(/[\s,]+/).map(k => k.trim()).filter(Boolean))];
+const intent = interpreter(keys);
 const cooldowns = keys.map(() => 0);
 let cursor = 0;
 const cache = new Map();
@@ -69,9 +71,10 @@ const server = createServer(async (req, res) => {
     return res.end('ok\n');
   }
   const stream = req.url === '/tts/stream';
-  if (req.method !== 'POST' || (!stream && req.url !== '/tts')) return json(res, 404, 'not_found');
+  if (req.method !== 'POST' || (!stream && req.url !== '/intent' && req.url !== '/tts')) return json(res, 404, 'not_found');
   if (!TTS_BEARER_TOKEN || !keys.length) return json(res, 503, 'tts_not_configured');
   if (!authorized(req)) return json(res, 401, 'unauthorized');
+  if (req.url === '/intent') return intent(req,res,json);
   const chunks = [];
   let size = 0;
   let text, model;
