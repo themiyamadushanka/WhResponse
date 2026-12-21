@@ -31,8 +31,11 @@ recognition and reply text as it arrives and clears both on hangup. Only
 final caller phrases and up to six previous exchanges from the current call
 go to Azure OpenAI via the v1 HTTPS streaming API. No Realtime deployment is
 required. After the model finishes, Azure Speech synthesizes the complete
-reply in the greeting voice. Phrases during a reply are queued together for
-the next turn. Speech does not interrupt playback. Terminal logs contain
+reply. Sinhala replies use conversational phrasing and a 4% faster pace.
+Set REPLY_RATE to a percentage change from -30 to 30 (0 for normal speed).
+REPLY_VOICE overrides the voice for answers only. New recognized speech
+stops reply synthesis or playback and final phrases queue for the next turn.
+Set BARGE_IN=0 if echoes trigger false interruptions. The greeting is unchanged. Terminal logs contain
 both [USER] and [AI] text. Keep them private. Both services may charge for usage.
 
 Use `npm run greet` to return to transcription only after the greeting.

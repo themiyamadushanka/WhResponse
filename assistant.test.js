@@ -113,3 +113,32 @@ test('Chromium dashboard receives and clears an authenticated live turn',
     assert.equal(await page.locator('#caller').textContent(),'');
     assert.equal(await page.locator('#reply').textContent(),'');
   });
+
+test('caller can cut off Sinhala reply and receive the next answer without restarting', {timeout:3000},async()=>{
+  const controller=new AbortController();
+  let callbacks;
+  const heard=[],rates=[],stopped=[];
+  await handleSpeech({ai:config,signal:controller.signal,speech:{language:'si-LK'},
+    log:()=>{},report:()=>{},
+    recognize:async handlers=>{
+      callbacks=handlers;
+      const done=once(controller.signal,'abort');
+      handlers.onText('one');
+      await done;
+    },
+    ask:async(_,messages)=>messages.at(-1).content,
+    synthesize:async(_,{text,rate})=>{rates.push(rate);return text;},
+    play:async(text,signal)=>{
+      heard.push(text);
+      if(text==='one'){
+        callbacks.onPartial('two');
+        stopped.push(signal.aborted);
+        callbacks.onText('two');
+        signal.throwIfAborted();
+      } else controller.abort();
+    }
+  });
+  assert.deepEqual(heard,['one','two']);
+  assert.deepEqual(stopped,[true]);
+  assert.deepEqual(rates,[4,4]);
+});

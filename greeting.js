@@ -16,12 +16,14 @@ export function greetingOptions(language, env=process.env) {
 
 // Use the regional REST endpoint for greetings and replies so the VPS
 // can report an actionable HTTP status without printing credentials.
-export async function synthesizeGreeting({key,region}, {voice,text,signal}, request=fetch) {
+export async function synthesizeGreeting({key,region}, {voice,text,signal,rate=0}, request=fetch) {
   if (!/^[a-z0-9]+$/.test(region)) throw Error('Use a region code such as eastasia');
   const locale = voice.match(/^([a-z]{2,3}-[A-Z]{2})-[a-zA-Z0-9:-]+$/)?.[1];
   if (!locale) throw Error('Invalid GREETING_VOICE name');
   const escaped = text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-  const body = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${locale}"><voice name="${voice}">${escaped}</voice></speak>`;
+  if (!Number.isInteger(rate) || Math.abs(rate)>30) throw Error('REPLY_RATE must be an integer from -30 to 30');
+  const spoken=rate ? `<prosody rate="${rate>0?'+':''}${rate}%">${escaped}</prosody>` : escaped;
+  const body = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${locale}"><voice name="${voice}">${spoken}</voice></speak>`;
   const hints = {
     400:'Check the greeting text and voice for this region',
     401:'Check that the Speech key and region belong to the same resource',
@@ -78,21 +80,39 @@ export async function handleSpeech({speech,greeting,signal,report,
   }
   if (signal.aborted) return;
   report('Connected, listening for speech');
+  let currentReply;
+  function interrupt(text) {
+    if (currentReply && text.trim() && process.env.BARGE_IN!=='0') currentReply.abort();
+  }
   const submit=ai && conversation({
     config:ai,language:speech.language,signal,log,emit,ask,
     speak:async text=>{
-      const {voice}=greetingOptions(speech.language);
-      const pcm=await synthesize(speech,{voice,text,signal});
-      signal.throwIfAborted();
-      await play(pcm,signal);
+      const voice=process.env.REPLY_VOICE || greetingOptions(speech.language).voice;
+      const rate=Number(process.env.REPLY_RATE ?? (speech.language==='si-LK' ? 4 : 0));
+      const turn=new AbortController();
+      currentReply=turn;
+      const playback=AbortSignal.any([signal,turn.signal]);
+      try {
+        const pcm=await synthesize(speech,{voice,text,signal:playback,rate});
+        playback.throwIfAborted();
+        await play(pcm,playback);
+        return false;
+      } catch(error) {
+        if (!turn.signal.aborted || signal.aborted) throw error;
+        log('[AI] Paused for caller');
+        return true;
+      } finally {
+        currentReply=undefined;
+      }
     }
   });
   await keepListening({
     signal,
     recognize:signal=>recognize({...speech,signal,
-      onPartial:ai ? text=>{if (!signal.aborted) emit('partial',text);} : undefined,
+      onPartial:ai ? text=>{if (!signal.aborted) {interrupt(text);emit('partial',text);}} : undefined,
       onText:text=>{
         if (signal.aborted || !text.trim()) return;
+        interrupt(text);
         log('[USER]',text);
         emit('user',text);
         if (submit) void submit(text);
