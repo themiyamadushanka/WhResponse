@@ -4,9 +4,11 @@ import { timingSafeEqual } from 'node:crypto';
 const { GEMINI_API_KEY, TTS_BEARER_TOKEN, PORT = '10000',
   GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts' } = process.env;
 
+const keys = [...new Set((process.env.GEMINI_API_KEYS || GEMINI_API_KEY || '').split(/[\s,]+/).map(k => k.trim()).filter(Boolean))];
+const cooldowns = keys.map(() => 0);
+let cursor = 0;
 const cache = new Map();
 let cacheBytes = 0;
-let blockedUntil = 0;
 const maxCache = 8 * 1024 * 1024;
 const ttl = 5 * 60 * 1000;
 function remember(key, audio) {
@@ -61,7 +63,7 @@ const server = createServer(async (req, res) => {
     return res.end('ok\n');
   }
   if (req.method !== 'POST' || req.url !== '/tts') return json(res, 404, 'not_found');
-  if (!TTS_BEARER_TOKEN || !GEMINI_API_KEY) return json(res, 503, 'tts_not_configured');
+  if (!TTS_BEARER_TOKEN || !keys.length) return json(res, 503, 'tts_not_configured');
   if (!authorized(req)) return json(res, 401, 'unauthorized');
   const chunks = [];
   let size = 0;
@@ -92,20 +94,23 @@ const server = createServer(async (req, res) => {
     }
     cacheBytes -= cached.audio.length;
   }
-  if (Date.now() < blockedUntil) {
-    res.setHeader('Retry-After', String(Math.ceil((blockedUntil - Date.now()) / 1000)));
-    return json(res, 429, 'gemini_rate_limited');
-  }
   const cancel = new AbortController();
   res.once('close', () => cancel.abort());
   const start = performance.now();
   try {
-    const upstream = await fetch(
+    const first = cursor;
+    cursor = (cursor + 1) % keys.length;
+    let upstream;
+    for (let offset = 0; offset < keys.length; offset++) {
+      const index = (first + offset) % keys.length;
+      if (cooldowns[index] > Date.now()) continue;
+      if (cancel.signal.aborted) return;
+      upstream = await fetch(
       'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(GEMINI_TTS_MODEL) + ':generateContent',
       {
         method: 'POST',
         redirect: 'error',
-        headers: { 'x-goog-api-key': GEMINI_API_KEY, 'Content-Type': 'application/json' },
+        headers: { 'x-goog-api-key': keys[index], 'Content-Type': 'application/json' },
         signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(60000)]),
         body: JSON.stringify({
           contents: [{ parts: [{ text: (/[\u0D80-\u0DFF]/u.test(text) ? 'Read the following text aloud in natural Sri Lankan Sinhala, without translating or adding words:\n' : 'Read aloud exactly as written:\n') + text.trim() }] }],
@@ -121,14 +126,18 @@ const server = createServer(async (req, res) => {
       const details = await upstream.json().catch(() => null);
       const delay = details?.error?.details?.find(detail =>
         detail['@type'] === 'type.googleapis.com/google.rpc.RetryInfo')?.retryDelay;
-      if (retryAfter) res.setHeader('Retry-After', retryAfter);
-      else if (typeof delay === 'string' && /^\d+(?:\.\d+)?s$/.test(delay))
-        res.setHeader('Retry-After', String(Math.ceil(parseFloat(delay))));
-      const retry = res.getHeader('Retry-After');
-      const ms = retry && /^\d+$/.test(String(retry)) ? Number(retry) * 1000 : Date.parse(String(retry || '')) - Date.now();
-      blockedUntil = Math.max(blockedUntil, Date.now() + Math.max(1000, Number.isFinite(ms) ? ms : 60000));
-      res.setHeader('Retry-After', String(Math.ceil((blockedUntil - Date.now()) / 1000)));
-      console.warn('[TTS] Gemini rate limited; cooldown seconds', res.getHeader('Retry-After'));
+      const retry = retryAfter || (typeof delay === 'string' && /^\d+(?:\.\d+)?s$/.test(delay) ? String(Math.ceil(parseFloat(delay))) : '');
+      const ms = /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+      cooldowns[index] = Math.max(cooldowns[index], Date.now() + Math.max(1000, Number.isFinite(ms) ? ms : 60000));
+      console.warn('[TTS] Key slot', index + 1, 'rate limited');
+      upstream = undefined;
+      continue;
+    }
+    console.log('[TTS] Key slot', index + 1, 'HTTP', upstream.status);
+    break;
+    }
+    if (!upstream) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((Math.min(...cooldowns) - Date.now()) / 1000))));
       return json(res, 429, 'gemini_rate_limited');
     }
     if (!upstream.ok) {
