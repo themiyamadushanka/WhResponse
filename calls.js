@@ -34,6 +34,7 @@ export async function monitorCalls(page, {selectors, report, speech, interval=50
     return false;
   }
   let attempted = false;
+  page.on('popup',()=>console.log('[CHECK] Browser popup opened'));
   report(waiting);
   while (!page.isClosed()) {
     await delay(interval);
@@ -50,23 +51,43 @@ export async function monitorCalls(page, {selectors, report, speech, interval=50
         continue;
       }
       report('Answering incoming call');
-      // Activate the matched element directly so a moving prompt cannot
-      // place Decline under the pointer between lookup and mouse-up.
-      const clicked = await answer.evaluate(el => {
-        if (!el.isConnected || el.closest(':disabled,[aria-disabled="true"],[inert]')) return false;
-        el.click();
-        return true;
-      }, undefined, {timeout:2000});
-      if (!clicked) {
-        report('Answer button unavailable, waiting for it to become enabled');
+      await page.bringToFront();
+      const target = await answer.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+        return {
+          native: el.matches('button,input[type=button]'),
+          disabled: !!el.closest(':disabled,[aria-disabled="true"],[inert]'),
+          covered: !el.contains(hit),
+          modal: !!document.querySelector('dialog[open],[aria-modal=true]')
+        };
+      }, undefined, {timeout:1500});
+      console.log('[INPUT]',JSON.stringify(target));
+      if (target.disabled || target.covered) {
+        report('Answer disabled or covered, waiting for prompt');
         continue;
       }
+      // Native controls support keyboard activation even during animation.
+      // For custom controls use Playwright's checked pointer input.
+      if (target.native) await answer.press('Enter',{timeout:1500});
+      else await answer.click({timeout:3000});
       attempted = true;
-      report('Answer activated, checking for active call');
+      report('Answer input sent, checking for active call');
+      let diagnosticAt = Date.now()+1500;
       const deadline = Date.now()+15000;
       let gone = false;
       while (!page.isClosed() && !await activeCall()) {
         const ringing = await incoming.count() > 0;
+        if (Date.now() >= diagnosticAt) {
+          diagnosticAt = Infinity;
+          const state = await page.evaluate(() => ({
+            dialogs: document.querySelectorAll('[role=dialog],dialog[open]').length,
+            playing: [...document.querySelectorAll('audio,video')].some(m=>!m.paused && !!m.srcObject),
+            microphoneWarning: /microphone.*(permission|blocked|access)|allow.*microphone/i.test(
+              [...document.querySelectorAll('[role=dialog],[role=alert]')].map(el=>el.innerText).join(' '))
+          }));
+          console.log('[CHECK]',JSON.stringify({...state,ringing,windows:page.context().pages().length}));
+        }
         if (!ringing) gone = true;
         if (gone && ringing) {
           attempted = false;
