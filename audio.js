@@ -5,6 +5,7 @@ export async function transcribe({key,region,language='si-LK',source='wa_out.mon
  const sdk=await import('microsoft-cognitiveservices-speech-sdk');
  const config=sdk.SpeechConfig.fromSubscription(key,region);
  config.outputFormat=sdk.OutputFormat.Detailed;
+ config.setProperty(sdk.PropertyId.Speech_SegmentationSilenceTimeoutMs,process.env.STT_SILENCE_MS||'450');
  if(!bilingual) config.speechRecognitionLanguage=language;
  const stream=sdk.AudioInputStream.createPushStream(sdk.AudioStreamFormat.getWaveFormatPCM(16000,16,1));
  const input=sdk.AudioConfig.fromStreamInput(stream);

@@ -88,10 +88,10 @@ export async function handleSpeech({speech,greeting,signal,report,
   let hospitalLanguage;
   const route=failover(log);
   const azureAsk=ask||streamReply;
-  let currentReply, playbackEnded=0;
-  const threshold=Number(process.env.STT_MIN_CONFIDENCE ?? 0.55);
-  const minDuration=Number(process.env.STT_MIN_DURATION_MS ?? 300);
-  const echoTail=Number(process.env.STT_ECHO_TAIL_MS ?? 250);
+  let currentReply, playbackEnded=0, partialSince=0;
+  const threshold=Number(process.env.STT_MIN_CONFIDENCE ?? 0.35);
+  const minDuration=Number(process.env.STT_MIN_DURATION_MS ?? 150);
+  const echoTail=Number(process.env.STT_ECHO_TAIL_MS ?? 100);
   function meaningful(text,meta={}) {
     const clean=text.trim().replace(/[^\p{L}\p{M}\p{N} ]/gu,'').trim();
     if(!clean)return false;
@@ -99,7 +99,7 @@ export async function handleSpeech({speech,greeting,signal,report,
     if(Number.isFinite(meta.durationMs)&&meta.durationMs>0&&meta.durationMs<minDuration)return false;
     const shortAnswer=/^(yes|no|ok|okay|yeah|yep|nine|ten|two|four|ඔව්|නෑ|නැහැ|හරි|දෙක|හතර|නවය|[0-9]+)$/iu.test(clean);
     if(!shortAnswer&&([...clean].length<3||/^(um+|uh+|hmm+|ah+|ඒ|අ|ආ|ම්)$/iu.test(clean)))return false;
-    if(!shortAnswer&&currentReply&&clean.split(/\s+/).length===1&&Number.isFinite(meta.confidence)&&meta.confidence<0.75)return false;
+    if(!shortAnswer&&currentReply&&clean.split(/\s+/).length===1&&Number.isFinite(meta.confidence)&&meta.confidence<0.50)return false;
     return true;
   }
   function interrupt(text) {
@@ -128,6 +128,7 @@ export async function handleSpeech({speech,greeting,signal,report,
       const rate=Number(process.env.REPLY_RATE ?? (language==='si-LK' ? 4 : 0));
       const turn=new AbortController();
       currentReply=turn;
+      partialSince=0;
       const playback=AbortSignal.any([signal,turn.signal]);
       try {
         const azure=()=>synthesize(speech,{voice,text,signal:playback,rate});
@@ -156,11 +157,18 @@ export async function handleSpeech({speech,greeting,signal,report,
   await keepListening({
     signal,
     recognize:signal=>recognize({...speech,signal,
-      // Partial recognition is displayed, but never interrupts playback on its own.
-      onPartial:ai ? text=>{if (!signal.aborted) emit('partial',text);} : undefined,
+      onPartial:ai ? text=>{
+        if(signal.aborted)return;
+        emit('partial',text);
+        if(!currentReply||!meaningful(text)){partialSince=0;return;}
+        if(!partialSince)partialSince=Date.now();
+        const words=text.trim().split(/\s+/);
+        if(words.length>=2 && Date.now()-partialSince>=120)interrupt(text);
+      } : undefined,
       onText:(text,detected,meta)=>{
+        partialSince=0;
         if (signal.aborted || !meaningful(text,meta)) return;
-        if (!currentReply && Date.now()-playbackEnded<echoTail && Number.isFinite(meta?.confidence) && meta.confidence<0.75) return;
+        if (!currentReply && Date.now()-playbackEnded<echoTail && Number.isFinite(meta?.confidence) && meta.confidence<0.50) return;
         clinic?.received();
         interrupt(text);
         log('[USER]',text);
