@@ -1,4 +1,4 @@
-import {channelSession} from './channel.js';
+import {channelSession,clinicPhrases} from './channel.js';
 import {languageSelector} from './language.js';
 import {geminiText,geminiVoice,failover} from './gemini.js';
 import {conversation,streamReply} from './assistant.js';
@@ -85,7 +85,6 @@ export async function handleSpeech({speech,greeting,signal,report,
   if (signal.aborted) return;
   report('Connected, listening for speech');
   const selectLanguage=languageSelector(speech?.language);
-  let hospitalLanguage;
   const route=failover(log);
   const azureAsk=ask||streamReply;
   let currentReply, idleTimer, idleStart=0, lastSpoken, lastLocale, idleVersion=0;
@@ -164,7 +163,7 @@ export async function handleSpeech({speech,greeting,signal,report,
   if(clinic){lastLocale=speech.language;lastSpoken=lastLocale==='si-LK'?'ඔබට සහාය වන්නේ කෙසේද?':'How can I help you?';armIdle();}
   await keepListening({
     signal,
-    recognize:signal=>recognize({...speech,signal,
+    recognize:signal=>recognize({...speech,signal,phrases:clinic?clinicPhrases:[],
       onPartial:ai ? text=>{if (!signal.aborted) {interrupt(text);emit('partial',text);}} : undefined,
       onText:(text,detected)=>{
         if (signal.aborted || !text.trim()) return;
@@ -174,9 +173,7 @@ export async function handleSpeech({speech,greeting,signal,report,
         log('[USER]',text);
         emit('user',text);
         if (submit) {
-          const language=ai?.clinic && speech.bilingual
-            ? (hospitalLanguage ||= selectLanguage(text,detected))
-            : speech.bilingual?selectLanguage(text,detected):speech.language;
+          const language=speech.bilingual?selectLanguage(text,detected):speech.language;
           if (speech.bilingual) log('[Language]',detected||'unknown','→',language);
           void submit(text,language);
         }

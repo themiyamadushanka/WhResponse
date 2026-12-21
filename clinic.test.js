@@ -38,12 +38,12 @@ test('caller asks date by date, selects time, hears readback and confirms once',
   const call=channelSession(store,{},()=>fields.shift());
   const ask=(text,lang='en-US')=>{call.received();return call.answer(text,lang,signal);};
   assert.match(await ask('Maya today at ten'),/unavailable/);
-  assert.match(await ask('next day'),/January 2.*9 AM/);
-  assert.match(await ask('9 AM'),/first name/);
-  assert.match(await ask('Nimal'),/January 2.*9 AM.*Nimal.*Shall/);
+  assert.match(await ask('next day'),/tomorrow.*9 AM/);
+  assert.match(await ask('9 AM'),/patient’s name/);
+  assert.match(await ask('Nimal'),/Nimal.*tomorrow.*9 AM.*Shall/);
   assert.match(await ask('Yes'),/Shall/);
   assert.ok(store.slot('maya',date,'09:00').free);
-  call.played();
+  call.playing();call.played();
   assert.match(await ask('ඔව්.','si-LK'),/සාර්ථකව වෙන් කර ඇත/);
   assert.match(await ask('Yes'),/confirmed/);
   assert.equal(store.slot('maya',date,'09:00').booking.source,'Call');
@@ -52,10 +52,10 @@ test('refusal and simultaneous desk booking prevent phone confirmation',async t=
   const {store}=fixture(t);
   const call=channelSession(store,{},()=>request);
   const ask=text=>call.answer(text,'en-US',signal);
-  await ask('Book Maya tomorrow 9 for Nimal');call.played();
-  assert.match(await ask('No'),/nothing was booked/);
+  await ask('Book Maya tomorrow 9 for Nimal');call.playing();call.played();
+  assert.match(await ask('No'),/nothing was booked/i);
   assert.ok(store.slot('maya',date,'09:00').free);
-  await ask('Book Maya tomorrow 9 for Nimal');call.played();
+  await ask('Book Maya tomorrow 9 for Nimal');call.playing();call.played();
   store.reserve({...request,name:'Other'},'Desk');
   assert.match(await ask('Yes'),/no longer available/);
   assert.equal(store.slot('maya',date,'09:00').booking.name,'Other');
@@ -111,7 +111,7 @@ test('phone audio handler reads back a simulated Azure extraction and commits on
       else c.abort();
     }
   });
-  assert.match(replies[0],/මායා.*ජනවාරි.*උදේ නවය.*නිමල්.*තහවුරු කරනවාද/);
+  assert.match(replies[0],/මායා.*හෙට.*උදේ නවය.*නිමල්.*වෙන් කරන්නද/);
   assert.match(replies[1],/සාර්ථකව වෙන් කර ඇත/);
   assert.equal(store.slot('maya',date,'09:00').booking.name,'නිමල්');
 });
@@ -156,8 +156,8 @@ test('Yeah, book it during the spoken question saves the corrected name without 
     }
   });
   assert.match(replies[3],/David.*Shall/);
-  assert.match(replies[4],/Damian.*Shall/);
-  assert.match(replies[5],/confirmed.*Kamal.*December 25.*3 PM.*Damian/);
+  assert.match(replies[4],/Damian.*Kamal.*December 25.*3 PM.*Shall/);
+  assert.match(replies[5],/confirmed.*booking reference/);
   assert.equal(store.slot('kamal','2026-12-25','15:00').booking.name,'Damian');
   assert.equal(fetch.mock.calls.length,5);
 });
@@ -169,4 +169,35 @@ test('interrupted or failed readback cannot authorize a reservation',async t=>{
   call.playing();call.received();call.stopped();
   assert.match(await call.answer('Yeah, book it.','en-US',signal),/Shall/);
   assert.ok(store.slot('maya',date,'09:00').free);
+});
+
+test('misheard doctor and period confirmations keep the date without reserving',async t=>{
+  const {store}=fixture(t);
+  for(const transcript of ['Manila, Fernando.', 'Neeru, Fernando.']){
+    const call=channelSession(store,{},()=>({intent:'unknown'}));
+    const ask=text=>call.answer(text,'en-US',signal);
+    assert.match(await ask(transcript),/Do you mean Dr Nilu Fernando/);
+    assert.match(await ask('Yeah.'),/Which day.*Nilu/);
+    assert.match(await ask('From tomorrow.'),/Nilu Fernando.*tomorrow.*3 PM/);
+    assert.match(await ask('I prefer Mori.'),/mean morning/);
+    const slots=await ask('Correct.');
+    assert.match(slots,/Nilu Fernando.*tomorrow.*9 AM, 11 AM/);
+    assert.doesNotMatch(slots,/PM|10 AM/);
+    assert.match(await ask('hmm'),/Nilu Fernando.*tomorrow.*9 AM/);
+    assert.match(await ask('Afternoon'),/2 PM, 3 PM, 4 PM/);
+    assert.ok(store.slot('nilu',date,'09:00').free);
+  }
+});
+test('Sinhala clarification, rejection and a language switch retain the appointment',async t=>{
+  const {store}=fixture(t);
+  const call=channelSession(store,{},()=>({intent:'unknown'}));
+  const ask=text=>call.answer(text,'si-LK',signal);
+  assert.match(await ask('නීරු ප්‍රනාන්දු'),/නිලූ/);
+  assert.match(await ask('නෑ'),/කාවද/);
+  assert.match(await ask('මනිලා ප්‍රනාන්දු'),/නිලූ/);
+  assert.match(await ask('ඔව්'),/කවදාටද/);
+  assert.match(await ask('හෙට'),/හෙට.*නිලූ/);
+  assert.match(await ask('මෝරි'),/උදේ/);
+  assert.match(await ask('හරි'),/උදේ නවය.*උදේ එකොළහ/);
+  assert.match(await call.answer('afternoon','en-US',signal),/Nilu Fernando.*tomorrow.*2 PM/);
 });

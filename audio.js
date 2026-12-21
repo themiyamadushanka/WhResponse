@@ -1,5 +1,5 @@
 import {spawn} from 'node:child_process';
-export async function transcribe({key,region,language='si-LK',source='wa_out.monitor',signal,onText,onPartial,bilingual=false}){
+export async function transcribe({key,region,language='si-LK',source='wa_out.monitor',signal,onText,onPartial,phrases=[],bilingual=false}){
  if(!key||!region)throw Error('Azure credentials required');
  if(signal.aborted)return;
  const sdk=await import('microsoft-cognitiveservices-speech-sdk');
@@ -13,6 +13,10 @@ export async function transcribe({key,region,language='si-LK',source='wa_out.mon
    detect.mode=sdk.LanguageIdMode.Continuous;
    recognizer=sdk.SpeechRecognizer.FromConfig(config,detect,input);
  } else recognizer=new sdk.SpeechRecognizer(config,input);
+ if(phrases.length){
+   const hints=sdk.PhraseListGrammar.fromRecognizer(recognizer);
+   for(const phrase of phrases)hints.addPhrase(phrase);
+ }
  const p=spawn('parec',['--raw','--rate=16000','--channels=1','--format=s16le','--device='+source]);
  let stop;
  try{await new Promise((resolve,reject)=>{
