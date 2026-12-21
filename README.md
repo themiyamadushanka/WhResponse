@@ -76,3 +76,15 @@ because Chromium can omit monitor devices. Remote audio still uses wa_out.
 To test the real virtual microphone on Linux with a local Chromium binary,
 run `TEST_PULSE=1 TEST_CHROMIUM=/usr/bin/chromium bash setup-audio.sh node calls.test.js`.
 The test serves a local fixture and does not contact WhatsApp.
+
+### Remember the Azure Speech key on a Linux VPS
+
+Run `npm run greet -- --save-key` to enter or replace your region and hidden
+key. A successful greeting request saves the pair as plaintext in
+`~/.config/whresponse/speech.json` (directory 700, file 600). Administrators
+and processes running as your user can read it. A failed Azure request
+leaves any previous pair intact. The dashboard password is separate.
+
+Run `npm run greet` to reuse the pair. An exported AZURE_SPEECH_KEY overrides
+it, so use `unset AZURE_SPEECH_KEY` to clear a stale shell value.
+To forget it, stop the app and run `rm ~/.config/whresponse/speech.json`.

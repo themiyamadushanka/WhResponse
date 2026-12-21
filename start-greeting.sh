@@ -5,12 +5,25 @@ if [[ -z ${QR_PASSWORD:-} ]]; then
   read -rsp 'New private dashboard password: ' QR_PASSWORD
   echo
 fi
-AZURE_SPEECH_REGION=${AZURE_SPEECH_REGION:-eastasia}
-if [[ -z ${AZURE_SPEECH_KEY:-} ]]; then
-  read -rsp 'Azure Speech key (hidden): ' AZURE_SPEECH_KEY
-  echo
+: "${QR_PASSWORD:?Dashboard password required}"
+export QR_PASSWORD
+export SPEECH_SETTINGS_MODE=environment
+if [[ ${1:-} == --save-key ]]; then
+  read -rp "Speech region [${AZURE_SPEECH_REGION:-eastasia}]: " region
+  AZURE_SPEECH_REGION=${region:-${AZURE_SPEECH_REGION:-eastasia}}
+  unset AZURE_SPEECH_KEY
+  export SPEECH_SETTINGS_MODE=save
+elif [[ -z ${AZURE_SPEECH_KEY:-} && -f "$HOME/.config/whresponse/speech.json" ]]; then
+  export SPEECH_SETTINGS_MODE=load
 fi
-: "${QR_PASSWORD:?Dashboard password required}" "${AZURE_SPEECH_REGION:?Region required}" "${AZURE_SPEECH_KEY:?Key required}"
-export QR_PASSWORD AZURE_SPEECH_REGION AZURE_SPEECH_KEY
+if [[ $SPEECH_SETTINGS_MODE != load ]]; then
+  AZURE_SPEECH_REGION=${AZURE_SPEECH_REGION:-eastasia}
+  if [[ -z ${AZURE_SPEECH_KEY:-} ]]; then
+    read -rsp 'Azure Speech key (hidden): ' AZURE_SPEECH_KEY
+    echo
+  fi
+  : "${AZURE_SPEECH_KEY:?Key required}"
+  export AZURE_SPEECH_REGION AZURE_SPEECH_KEY
+fi
 export AUTO_ANSWER=1 TRANSCRIBE=1 GREET=1 CHECK_MIC=1
 exec node cloud.js

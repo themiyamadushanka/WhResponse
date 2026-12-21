@@ -1,3 +1,4 @@
+import {speechSettings} from './speech-settings.js';
 import {greetingOptions,synthesizeGreeting} from './greeting.js';
 import {monitorCalls} from "./calls.js";
 import http from 'node:http';
@@ -10,6 +11,10 @@ import {timingSafeEqual} from 'node:crypto';
 import WhatsAppVoice from './index.js';
 const client=new WhatsAppVoice();let status='waiting for configuration',started=false,qrCache=null,qrAt=0,qrPending=null;
 const password=process.env.QR_PASSWORD;
+// Keep credentials out of the browser, display and audio child processes.
+const speechKey=process.env.AZURE_SPEECH_KEY?.trim();
+delete process.env.AZURE_SPEECH_KEY;
+delete process.env.QR_PASSWORD;
 function auth(req){const a=Buffer.from(req.headers.authorization||'');const b=Buffer.from('Basic '+Buffer.from('admin:'+password).toString('base64'));return !!password&&a.length===b.length&&timingSafeEqual(a,b);}
 http.createServer(async(req,res)=>{
 res.setHeader('Cache-Control','no-store');
@@ -59,7 +64,9 @@ await client.connect();status='Browser started';started=true;console.log('[PROBE
 if(process.env.AUTO_ANSWER==='1'){
   const selectors=process.env.CALL_SELECTORS ? JSON.parse(process.env.CALL_SELECTORS) : undefined;
   const speech=process.env.TRANSCRIBE==='1' ? {
-    key:process.env.AZURE_SPEECH_KEY,region:process.env.AZURE_SPEECH_REGION,
+    ...(process.env.SPEECH_SETTINGS_MODE==='load'
+      ? await speechSettings().load()
+      : {key:speechKey,region:process.env.AZURE_SPEECH_REGION}),
     language:process.env.SPEECH_LANGUAGE||'si-LK'
   } : undefined;
   if(speech&&(!speech.key||!speech.region))throw Error('Azure credentials required for TRANSCRIBE=1');
@@ -74,6 +81,10 @@ if(process.env.AUTO_ANSWER==='1'){
     report('Preparing spoken greeting');
     greeting=await synthesizeGreeting(speech,greetingOptions(speech.language));
     console.log('[TTS] Greeting ready');
+    if (process.env.SPEECH_SETTINGS_MODE==='save') {
+      await speechSettings().save(speech);
+      console.log('[TTS] Speech key and region saved');
+    }
   }
   await monitorCalls(client.page,{selectors,speech,greeting,report});
 }
