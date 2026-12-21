@@ -2,8 +2,7 @@ import { interpreter } from './intent.js';
 import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
-const { GEMINI_API_KEY, TTS_BEARER_TOKEN, PORT = '10000',
-  GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts' } = process.env;
+const { GEMINI_API_KEY, TTS_BEARER_TOKEN, PORT = '10000' } = process.env;
 
 const keys = [...new Set((process.env.GEMINI_API_KEYS || GEMINI_API_KEY || '').split(/[\s,]+/).map(k => k.trim()).filter(Boolean))];
 const intent = interpreter(keys);
@@ -102,8 +101,8 @@ const server = createServer(async (req, res) => {
     return json(res, 400, 'invalid_json');
   }
   text = text.trim();
-  if (stream && !models.includes(model)) return json(res, 400, 'unsupported_model');
-  const id = JSON.stringify([stream ? model : GEMINI_TTS_MODEL, text]);
+  if (!models.includes(model)) return json(res, 400, 'unsupported_model');
+  const id = JSON.stringify([stream, model, text]);
   const type = stream ? 'audio/pcm;rate=24000;channels=1;format=s16le' : 'audio/wav';
   if (stream && req.headers['x-tts-integrity'] === 'sha256') {
     res.digest = true;
@@ -148,7 +147,7 @@ const server = createServer(async (req, res) => {
     }
   }
   function publish(chunk) {
-    if (!audioChunks.length) console.log('[TTS]', stream ? model : GEMINI_TTS_MODEL, 'first-ms', Math.round(performance.now()-start));
+    if (!audioChunks.length) console.log('[TTS]', model, 'first-ms', Math.round(performance.now()-start));
     audioChunks.push(chunk);
     for (const client of clients) client.write(chunk);
   }
@@ -161,20 +160,13 @@ const server = createServer(async (req, res) => {
       if (cooldowns[index] > Date.now()) continue;
       if (cancel.signal.aborted) return;
       upstream = await fetch(
-      stream ? 'https://generativelanguage.googleapis.com/v1beta/interactions' :
-      'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(GEMINI_TTS_MODEL) + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/interactions',
       {
         method: 'POST',
         redirect: 'error',
         headers: { 'x-goog-api-key': keys[index], 'Content-Type': 'application/json' },
         signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(60000)]),
-        body: stream ? speechBody(model, text) : JSON.stringify({
-          contents: [{ parts: [{ text: (/[\u0D80-\u0DFF]/u.test(text) ? 'Read the following text aloud in natural Sri Lankan Sinhala, without translating or adding words:\n' : 'Read aloud exactly as written:\n') + text.trim() }] }],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } },
-          },
-        }),
+        body: speechBody(model, text),
       },
     );
     if (upstream.status === 429) {
@@ -202,18 +194,9 @@ const server = createServer(async (req, res) => {
     if (stream) {
       await readSpeech(upstream.body, publish);
     } else {
-    const result = await upstream.json();
-    const audio = result.candidates?.flatMap(c => c.content?.parts || []).find(part => {
-      const mime = part.inlineData?.mimeType?.toLowerCase() || '';
-      return /^audio\/(l16|pcm)(;|$)/.test(mime) && /rate=24000(?:;|$)/.test(mime.replace(/\s/g, ''));
-    })?.inlineData;
-    if (!audio?.data) {
-      console.warn('[TTS] Missing PCM audio', result.candidates?.map(c => c.finishReason));
-      return fail(502, 'gemini_audio_missing');
-    }
-    const pcm = Buffer.from(audio.data, 'base64');
-    if (!pcm.length || pcm.length % 2) return fail(502, 'gemini_audio_invalid');
-    publish(wav(pcm));
+      const frames = [];
+      await readSpeech(upstream.body, frame => frames.push(frame));
+      publish(wav(Buffer.concat(frames)));
     }
     const output = Buffer.concat(audioChunks);
     remember(id, output);

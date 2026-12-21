@@ -4,7 +4,7 @@ export function speechBody(model, text) {
   return JSON.stringify({
     model, stream: true, store: false,
     input: [{ type: 'user_input', content: [{ type: 'text', text,
-      annotations: [{ type: 'speech_metadata', style: 'Speak clearly in natural Sri Lankan Sinhala, warm and unhurried.' }],
+      annotations: [{ type: 'speech_metadata', style: /[\u0d80-\u0dff]/u.test(text) ? 'Speak clearly in natural Sri Lankan Sinhala, warm and unhurried.' : 'Read naturally in the original language.' }],
     }] }],
     response_format: { type: 'audio' },
     generation_config: { speech_config: [{ voice: 'Kore' }] },
