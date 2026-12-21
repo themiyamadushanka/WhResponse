@@ -69,9 +69,9 @@ const server = createServer(async (req, res) => {
         method: 'POST',
         redirect: 'error',
         headers: { 'x-goog-api-key': GEMINI_API_KEY, 'Content-Type': 'application/json' },
-        signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(15000)]),
+        signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(60000)]),
         body: JSON.stringify({
-          contents: [{ parts: [{ text: 'Read aloud exactly as written:\n' + text.trim() }] }],
+          contents: [{ parts: [{ text: (/[\u0D80-\u0DFF]/u.test(text) ? 'Read the following text aloud in natural Sri Lankan Sinhala, without translating or adding words:\n' : 'Read aloud exactly as written:\n') + text.trim() }] }],
           generationConfig: {
             responseModalities: ['AUDIO'],
             speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } },
@@ -90,13 +90,19 @@ const server = createServer(async (req, res) => {
       return json(res, 429, 'gemini_rate_limited');
     }
     if (!upstream.ok) {
+      console.warn('[TTS] Gemini HTTP', upstream.status, 'model', GEMINI_TTS_MODEL);
       await upstream.body?.cancel();
       return json(res, 502, 'gemini_http_' + upstream.status);
     }
     const result = await upstream.json();
-    const audio = result.candidates?.[0]?.content?.parts?.find(part =>
-      part.inlineData?.mimeType?.toLowerCase().includes('rate=24000'))?.inlineData;
-    if (!audio?.data) return json(res, 502, 'gemini_audio_missing');
+    const audio = result.candidates?.flatMap(c => c.content?.parts || []).find(part => {
+      const mime = part.inlineData?.mimeType?.toLowerCase() || '';
+      return /^audio\/(l16|pcm)(;|$)/.test(mime) && /rate=24000(?:;|$)/.test(mime.replace(/\s/g, ''));
+    })?.inlineData;
+    if (!audio?.data) {
+      console.warn('[TTS] Missing PCM audio', result.candidates?.map(c => c.finishReason));
+      return json(res, 502, 'gemini_audio_missing');
+    }
     const pcm = Buffer.from(audio.data, 'base64');
     if (!pcm.length || pcm.length % 2) return json(res, 502, 'gemini_audio_invalid');
     res.writeHead(200, {
@@ -105,8 +111,10 @@ const server = createServer(async (req, res) => {
     });
     res.end(wav(pcm));
   } catch (error) {
-    if (!cancel.signal.aborted)
+    if (!cancel.signal.aborted) {
+      console.warn('[TTS] Request failed', error.name);
       json(res, error.name === 'TimeoutError' ? 504 : 502, 'gemini_request_failed');
+    }
   }
 });
 server.listen(Number(PORT), '0.0.0.0');
