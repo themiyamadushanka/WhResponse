@@ -229,9 +229,9 @@ export async function handleSpeech({
       const azure = () => synthesize(speech, { voice, text, signal: playback, rate });
       const pcm = ai.geminiKey
         ? await route(
-            'voice',
+            language === 'si-LK' ? 'voice-si' : 'voice',
             playback,
-            4000,
+            language === 'si-LK' ? 8000 : 4000,
             (attempt) => geminiVoice(ai.geminiKey, text, language, attempt),
             azure,
           )
