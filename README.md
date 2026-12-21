@@ -1,52 +1,74 @@
-# WhResponse 1.0
+# WhResponse 1.0.2
 
 WhResponse answers WhatsApp Web voice calls on a Linux host. It can play a greeting, transcribe callers with Azure Speech and speak AI replies in Sinhala or English. Hospital booking is an [optional demo](extras/hospital/README.md).
 
 Use a dedicated test account and consenting callers. WhatsApp Web calling must be available to your account and browser. Keep the dashboard private. Call transcripts may appear in logs and provider requests.
 
-## Update an existing VPS
+## Start in one window
 
-Stop the running bot with **Ctrl+C** in its terminal. Run these commands as the same Linux user to keep your browser profile and saved settings.
+On a configured Linux computer run `npm start` for the bilingual AI assistant or `npm run hospital` for the booking demo. Only hospital mode loads the appointments page and booking API. Both commands start the bot and dashboard together. Stop the current mode with **Ctrl+C** before switching.
+
+For a VPS, run **one** command on your own computer. Replace USER and HOST with your SSH login. Add `-i "path/to/key.pem"` after `ssh` if needed.
+
+```bash
+ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:10000:127.0.0.1:10000 USER@HOST "cd ~/WhResponse && npm start"
+```
+
+For appointments replace `npm start` with `npm run hospital`. Keep this terminal open and follow the printed [dashboard link](http://127.0.0.1:10000). Sign in as **admin** using your dashboard password. Scan once from WhatsApp → Linked devices → Link a device. After linking, expand or collapse the live conversation below the connection status.
+
+The private launcher listens on localhost. Do not open port 10000 to the internet. If you change PORT, change both port numbers in the SSH command. Linux desktop sessions try to open the page automatically. A remote SSH shell prints the link for your local browser.
+
+### Windows auto-open
+
+Save [connect.ps1](scripts/connect.ps1) on your Windows computer. Once your VPS .env is ready, run this in PowerShell from the folder containing the script. It opens the dashboard after startup. Use `-Mode hospital` for appointments. Omit `-KeyFile` if SSH already knows your key.
+
+```powershell
+.\connect.ps1 -Server USER@HOST -KeyFile "$HOME\Downloads\your-key.pem" -Mode main
+```
+
+## Install or update
+
+Use Node.js 22 and a non-root Linux account. On a new Ubuntu VPS, clone the project and install the system packages once.
+
+```bash
+git clone https://github.com/themiyamadushanka/WhResponse.git ~/WhResponse
+sudo apt update
+sudo apt install -y pulseaudio pulseaudio-utils ffmpeg xvfb
+```
+
+For both new and existing installations run these commands from the same Linux account. Your existing profile, saved settings and demo bookings stay in place.
 
 ```bash
 cd ~/WhResponse
 git pull --ff-only origin main
 npm install
-npm test
+npx playwright install --with-deps chromium
 ```
 
-Start **one** mode from the table. The dashboard uses port 10000 by default.
+## Configure once
+
+For Render, Railway or Heroku see [Docker hosting and custom greetings](docs/hosting.md).
+
+
+```bash
+cd ~/WhResponse
+test -e .env || install -m 600 .env.example .env
+nano .env
+```
+
+Set `QR_PASSWORD` to a long private password. Leave the Azure entries empty to reuse saved settings. On a new account enter your Speech key and matching region, Azure OpenAI resource endpoint, API key and deployment name. Wrap values containing spaces or # in quotes. Save with Ctrl+O, Enter, Ctrl+X. Never share or commit this file. Exported values take priority over .env. Restart to apply edits.
+
+You can also skip .env and use interactive prompts. `npm run setup-ai` and `npm run setup-gemini` validate credentials with short requests that may incur charges. `npm run greet -- --save-key` saves Speech settings after a successful greeting.
 
 | Command | Mode |
 | --- | --- |
-| `npm run greet` | Greeting and transcription |
-| `npm run ai` | Azure voice assistant |
-| `BILINGUAL=1 npm run ai` | Azure assistant with Sinhala and English switching |
+| `npm start` or `npm run main` | General bilingual Azure assistant |
+| `npm run hospital` | Bilingual appointment assistant |
+| `npm run ai` | Azure assistant with configured speech language |
 | `npm run gemini` | Bilingual Gemini with Azure fallback |
-| `npm run hospital` | Bilingual Azure assistant with a demo appointment desk |
-
-## First installation on Ubuntu
-
-Use Node.js 22 and a non-root account. From the cloned repository, run each step separately.
-
-```bash
-sudo apt update
-sudo apt install -y pulseaudio pulseaudio-utils ffmpeg xvfb
-npm install
-npx playwright install --with-deps chromium
-npm test
-```
-
-1. Run `npm run greet -- --save-key`. Set a dashboard password, then enter your Azure Speech region and key. Wait for the saved-key message and stop with **Ctrl+C**.
-2. For AI replies, run `npm run setup-ai` with your Azure OpenAI endpoint, deployment and key. This sends a short billable request. For Gemini, also run `npm run setup-gemini`.
-3. Start one mode. Enter credentials only at the terminal prompts. Settings live under `~/.config/whresponse/` in owner-only plaintext files.
-4. In a second terminal on your computer, replace USER and HOST and keep the tunnel open.
-
-```bash
-ssh -N -L 10001:127.0.0.1:10000 USER@HOST
-```
-
-Open [the private dashboard](http://127.0.0.1:10001) and sign in as `admin` with the dashboard password. Scan the QR from WhatsApp → Linked devices if prompted. Keep inbound port 10000 closed in the VPS firewall. Hospital mode binds to loopback. Other modes listen on all interfaces.
+| `npm run greet` | Greeting and transcription |
+| `npm run manual` | Previous selector-based desktop launcher |
+| `npm test` | Local checks |
 
 ## Repository guide
 
@@ -58,5 +80,3 @@ Open [the private dashboard](http://127.0.0.1:10001) and sign in as `admin` with
 | [scripts/](scripts/) | Audio setup, credentials and launch commands |
 | [tests/](tests/) | Call simulations and regression tests |
 | [docs/operations.md](docs/operations.md) | Provider settings, Codespaces, manual selectors and troubleshooting |
-
-The npm commands and `node cloud.js` still work from the repository root. Direct shell helpers moved under `scripts/`. For example, use `bash scripts/setup-audio.sh true`. The legacy `npm start` requires custom selectors and a graphical session.

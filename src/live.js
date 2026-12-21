@@ -28,11 +28,11 @@ export function liveFeed(server, auth) {
 }
 
 export const livePanel = `
-<section class="live">
-<h2>Live call</h2><small id="link">Connecting…</small>
-<p>Caller</p><strong id="caller" dir="auto"></strong>
-<p>Assistant</p><strong id="reply" dir="auto"></strong>
-</section>
+<details class="live" open>
+<summary>Live conversation</summary><small id="link">Connecting…</small>
+<div class="messages"><div><p>Caller</p><strong id="caller" dir="auto"></strong>
+</div><div><p>AI assistant</p><strong id="reply" dir="auto"></strong>
+</div></div></details>
 <script>
 function connectFeed(){
   const link=document.getElementById('link'),caller=document.getElementById('caller'),reply=document.getElementById('reply');

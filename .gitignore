@@ -4,3 +4,6 @@ profile/
 selectors.json
 probe.png
 *.log
+
+.env.*
+!.env.example

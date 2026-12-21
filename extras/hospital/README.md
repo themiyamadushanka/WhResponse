@@ -2,8 +2,8 @@
 
 Stop the existing server and run `npm run hospital` with your saved Azure
 OpenAI and Speech settings. The dashboard listens on VPS loopback in this
-mode. Use an SSH tunnel such as `-L 10001:127.0.0.1:10000`, then sign in at
-http://127.0.0.1:10001 and open **Doctor channeling**. The same password
+mode. Use an SSH tunnel such as `-L 10000:127.0.0.1:10000`, then sign in at
+http://127.0.0.1:10000 and open **Appointments**. The same password
 protects /hospital and its schedule API. Use a fresh dashboard password.
 The desk refreshes every five seconds. Only hospital mode accepts phone bookings.
 

@@ -29,6 +29,9 @@ for (const hospital of [false, true]) {
     assert.equal((await fetch(base + '/hospital')).status, 401);
     const page = await (await get('/')).text();
     assert.equal(page.includes('Appointments'), hospital);
+    assert.ok(page.includes('v1.0.2'));
+    assert.ok(page.includes(hospital ? 'Hospital appointments' : 'AI voice assistant'));
+    assert.ok(page.includes('Live conversation'));
     assert.equal((await get('/hospital')).status, hospital ? 200 : 404);
     assert.equal((await get('/api/schedule')).status, hospital ? 200 : 404);
   });

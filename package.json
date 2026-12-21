@@ -1,20 +1,23 @@
 {
   "name": "whresponse",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "main": "src/whatsapp.js",
   "scripts": {
-    "hospital": "HOSPITAL=1 BILINGUAL=1 bash extras/hospital/start.sh",
-    "gemini": "USE_GEMINI=1 BILINGUAL=1 bash scripts/start-ai.sh",
+    "hospital": "node scripts/launch.js hospital",
+    "gemini": "node scripts/launch.js gemini",
     "setup-gemini": "bash scripts/start-ai.sh --setup-gemini",
-    "start": "node src/run.js",
-    "greet": "bash scripts/start-greeting.sh",
-    "ai": "bash scripts/start-ai.sh",
+    "start": "node scripts/launch.js main",
+    "greet": "node scripts/launch.js greet",
+    "ai": "node scripts/launch.js ai",
     "setup-ai": "bash scripts/start-ai.sh --setup-ai",
     "probe": "node src/probe.js",
     "test": "node --test",
-    "cloud": "node cloud.js"
+    "cloud": "node cloud.js",
+    "manual": "node src/run.js",
+    "main": "node scripts/launch.js main",
+    "hosted": "node scripts/launch.js hosted"
   },
   "dependencies": {
     "ws": "^8.18.3",
@@ -23,6 +26,6 @@
   },
   "description": "WhatsApp voice assistant with bilingual speech and optional demo booking",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.12"
   }
 }

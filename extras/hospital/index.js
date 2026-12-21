@@ -5,11 +5,15 @@ export const navigation =
 export async function welcome(speech, synthesizeGreeting) {
   const english = await synthesizeGreeting(speech, {
     voice: 'en-US-JennyNeural',
-    text: 'Welcome to our hospital appointment service. To continue in English, please speak in English.',
+    text:
+      process.env.HOSPITAL_GREETING_EN ||
+      'Welcome to our hospital appointment service. To continue in English, please speak in English.',
   });
   const sinhala = await synthesizeGreeting(speech, {
     voice: 'si-LK-ThiliniNeural',
-    text: 'සිංහල භාෂාවෙන් සේවාව ලබා ගැනීමට කරුණාකර සිංහලෙන් කතා කරන්න.',
+    text:
+      process.env.HOSPITAL_GREETING_SI ||
+      'සිංහල භාෂාවෙන් සේවාව ලබා ගැනීමට කරුණාකර සිංහලෙන් කතා කරන්න.',
   });
   return Buffer.concat([english, Buffer.alloc(6400), sinhala]);
 }

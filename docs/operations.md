@@ -110,7 +110,7 @@ Scan QR in Chromium. Call from another phone and enter `inspect` to identify act
 export AZURE_SPEECH_KEY='your-key'
 export AZURE_SPEECH_REGION='your-region'
 export SPEECH_LANGUAGE=si-LK
-bash scripts/setup-audio.sh npm start
+bash scripts/setup-audio.sh npm run manual
 ```
 Use en-US for English. Final recognized phrases print as `[USER] ...`. Recognition retries on errors and never clicks hangup. Call end is inferred from three consecutive missing hangup-control checks. Ctrl+C shuts down the application. No automatic language switching or transcript files. Browser profile and credentials must remain private. Tests are simulated lifecycle tests, not live WhatsApp tests.
 

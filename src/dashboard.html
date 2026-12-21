@@ -271,6 +271,63 @@
           padding: 22px;
         }
       }
+      .mode {
+        font-size: 14px;
+        font-weight: 600;
+        color: #42675a;
+        margin-right: auto;
+        margin-left: 16px;
+      }
+      header {
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      @media (max-width: 720px) {
+        .mode {
+          order: 3;
+          width: 100%;
+          margin: 0;
+        }
+      }
+      footer {
+        text-align: center;
+        font-size: 13px;
+        color: #61766d;
+        margin: 24px auto;
+      }
+      .live summary {
+        cursor: pointer;
+        font-size: 21px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+      }
+      .live .messages {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+        margin-top: 16px;
+      }
+      .messages div {
+        padding: 16px;
+        border-radius: 16px;
+        background: #f3f6f5;
+        min-width: 0;
+      }
+      .messages div:last-child {
+        background: #e4f5eb;
+      }
+      .messages p {
+        margin: 0 0 6px;
+        font-weight: 600;
+      }
+      .messages strong {
+        font-weight: 450;
+      }
+      @media (max-width: 600px) {
+        .live .messages {
+          grid-template-columns: 1fr;
+        }
+      }
     </style>
   </head>
   <body>
@@ -286,6 +343,7 @@
           /></svg
         >WhResponse
       </div>
+      <span class="mode"><!--mode--></span>
       <!--hospital-->
     </header>
     <main>
@@ -337,6 +395,7 @@
         ><span id="privacy">Keep this code private. Only scan it with your own phone.</span>
       </p>
       <!--live-->
+      <footer>WhResponse · v<!--version--></footer>
     </main>
     <script>
       const el = (id) => document.getElementById(id);

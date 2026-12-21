@@ -4,6 +4,8 @@ import { speechSettings, aiSettings, geminiSettings } from './src/speech-setting
 import { greetingOptions, synthesizeGreeting } from './src/greeting.js';
 import { monitorCalls } from './src/calls.js';
 import http from 'node:http';
+import { join } from 'node:path';
+import { mkdirSync, accessSync, constants } from 'node:fs';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFileSync, existsSync } from 'node:fs';
@@ -12,13 +14,19 @@ const exec = promisify(execFile);
 import { timingSafeEqual } from 'node:crypto';
 import WhatsAppVoice from './src/whatsapp.js';
 
-const client = new WhatsAppVoice();
+const dataDir = process.env.DATA_DIR;
+if (dataDir) {
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  accessSync(dataDir, constants.W_OK);
+}
+const client = new WhatsAppVoice({ profile: dataDir ? join(dataDir, 'profile') : undefined });
 let status = 'waiting for configuration',
   started = false,
   qrCache = null,
   linked = false,
   qrAt = 0,
   qrPending = null;
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const dashboard = readFileSync(new URL('./src/dashboard.html', import.meta.url), 'utf8');
 const password = process.env.QR_PASSWORD;
 // Keep credentials out of the browser, display and audio child processes.
@@ -28,7 +36,7 @@ const ai =
     : undefined;
 const hospital =
   ai && process.env.HOSPITAL === '1' ? await import('./extras/hospital/index.js') : null;
-if (hospital) ai.clinic = hospital.schedule();
+if (hospital) ai.clinic = hospital.schedule(dataDir ? join(dataDir, 'bookings') : undefined);
 delete process.env.AZURE_OPENAI_API_KEY;
 if (ai && process.env.USE_GEMINI === '1') {
   ai.geminiKey = process.env.GEMINI_API_KEY?.trim() || (await geminiSettings().load()).key;
@@ -46,6 +54,7 @@ const server = http
   .createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (req.url === '/healthz') {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
       res.end('ok');
       return;
     }
@@ -122,7 +131,7 @@ const server = http
         res.end(qrCache);
         return;
       }
-      if (req.url === '/inspect') {
+      if (req.url === '/inspect' && process.env.PRIVATE_DASHBOARD !== '0') {
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify(await client.inspect()));
         return;
@@ -130,6 +139,11 @@ const server = http
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(
         dashboard
+          .replace('<!--version-->', version)
+          .replace(
+            '<!--mode-->',
+            hospital ? 'Hospital appointments' : ai ? 'AI voice assistant' : 'WhatsApp calls',
+          )
           .replace('<!--hospital-->', hospital?.navigation || '')
           .replace('<!--live-->', () => (ai ? livePanel : '')),
       );
@@ -138,10 +152,61 @@ const server = http
       res.end('Browser not ready');
     }
   })
-  .listen(Number(process.env.PORT || 10000), ai?.clinic ? '127.0.0.1' : '0.0.0.0', () => {
-    console.log('[HTTP] Listening on ' + server.address().port);
-    void startBrowser();
-  });
+  .listen(
+    Number(process.env.PORT || 10000),
+    (ai?.clinic && process.env.PRIVATE_DASHBOARD !== '0') || process.env.PRIVATE_DASHBOARD === '1'
+      ? '127.0.0.1'
+      : '0.0.0.0',
+    () => {
+      console.log('[HTTP] Listening on ' + server.address().port);
+      const port = server.address().port;
+      const publicUrl =
+        process.env.PUBLIC_URL ||
+        process.env.RENDER_EXTERNAL_URL ||
+        (process.env.RAILWAY_PUBLIC_DOMAIN ? 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN : '');
+      const link =
+        process.env.PRIVATE_DASHBOARD === '0'
+          ? /^https:\/\/[a-z0-9.-]+\/?$/i.test(publicUrl)
+            ? publicUrl
+            : 'Use your hosting dashboard’s HTTPS link'
+          : process.env.CODESPACE_NAME && process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
+            ? 'https://' +
+              process.env.CODESPACE_NAME +
+              '-' +
+              port +
+              '.' +
+              process.env.GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN
+            : 'http://127.0.0.1:' + port;
+      console.log(
+        '\nWhResponse v' +
+          version +
+          ' · ' +
+          (hospital ? 'Hospital appointments' : ai ? 'AI voice assistant' : 'WhatsApp calls'),
+      );
+      console.log(
+        'Open your dashboard  ' + link + '\nSign in as admin with your dashboard password.\n',
+      );
+      if (
+        process.env.DISPLAY &&
+        !process.env.SSH_CONNECTION &&
+        process.env.PRIVATE_DASHBOARD === '1'
+      ) {
+        const opener = spawn('xdg-open', [link], { stdio: 'ignore', detached: true });
+        opener.on('error', () => {});
+        opener.unref();
+      }
+      void startBrowser();
+    },
+  );
+server.on('error', (error) => {
+  if (error.code !== 'EADDRINUSE') throw error;
+  console.error(
+    'Port ' +
+      (process.env.PORT || 10000) +
+      ' is busy. Stop the previous app with Ctrl+C before starting another mode.',
+  );
+  process.exitCode = 1;
+});
 const emit = ai ? liveFeed(server, auth) : undefined;
 async function startBrowser() {
   if (!password) {

@@ -91,6 +91,7 @@ export function conversation({
       'You are an AI phone assistant. The opening greeting has already played. Answer in ' +
         language +
         '.',
+      process.env.AI_INSTRUCTIONS?.trim() || '',
       'Always use the selected reply language, even if earlier turns used another. If asked to switch languages, confirm briefly in the selected language.',
       'You can answer questions and explain things by voice only. You cannot schedule appointments, transfer calls, look up orders, or perform external actions. Never offer these services.',
       'Respond to what the caller just said. Usually one short sentence is enough. Ask only one question at a time.',
