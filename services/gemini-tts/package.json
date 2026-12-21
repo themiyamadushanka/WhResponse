@@ -2,6 +2,14 @@
   "name": "whresponse-gemini-tts",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
-  "scripts": { "start": "node server.js" }
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "build": "tailwindcss -i styles.css -o app.css --content ./index.html --minify"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
+  }
 }

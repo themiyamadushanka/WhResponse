@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>WhResponse Studio</title
+  ><style>
+    /*TAILWIND*/
+  </style>
+  <body class="flex flex-col h-dvh text-slate-800">
+    <header
+      class="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-8"
+    >
+      <div class="font-semibold tracking-tight text-lg">
+        <span class="text-indigo-600 text-xl">✦</span> WhResponse
+      </div>
+      <nav
+        class="flex p-1 bg-slate-100 rounded-full max-sm:order-last max-sm:mx-auto max-sm:justify-center max-sm:w-full"
+      >
+        <button class="tab" id="chat">Chat</button
+        ><button class="tab" id="tts">Text to speech</button>
+      </nav>
+      <div class="flex items-center gap-3 text-sm">
+        <button class="text-indigo-700 font-medium" id="clear">＋ New</button
+        ><button id="logout" class="text-slate-500">Sign out</button>
+      </div>
+    </header>
+    <main id="scroll" class="overflow-y-auto flex-1 px-4">
+      <div
+        id="intro"
+        class="mx-auto max-w-3xl pt-[10vh] sm:pt-[17vh] text-center"
+      >
+        <div class="text-6xl text-indigo-500">✦</div>
+        <h1
+          id="heading"
+          class="mt-5 text-3xl sm:text-5xl font-semibold tracking-tight bg-gradient-to-r from-blue-600 via-indigo-600 to-fuchsia-500 bg-clip-text text-transparent pb-2"
+        ></h1>
+        <p id="desc" class="mt-2 text-slate-500"></p>
+        <div
+          id="suggest"
+          class="mt-7 flex flex-wrap gap-2 justify-center"
+        ></div>
+      </div>
+      <section
+        id="thread"
+        aria-live="polite"
+        class="mx-auto max-w-3xl space-y-7 py-5"
+      ></section>
+    </main>
+    <footer class="w-full px-4 pb-4 max-w-3xl mx-auto">
+      <p
+        id="notice"
+        role="status"
+        class="text-center text-xs text-rose-700 mb-2"
+      ></p>
+      <form
+        id="compose"
+        class="bg-white rounded-3xl p-4 border border-slate-200 shadow-lg shadow-indigo-100/50 focus-within:border-indigo-400"
+      >
+        <textarea
+          id="draft"
+          aria-label="Message"
+          rows="2"
+          required
+          class="w-full resize-none outline-none"
+        ></textarea>
+        <div class="flex items-center justify-between">
+          <span id="label" class="text-xs font-medium text-slate-500"></span>
+          <button class="primary" id="send" aria-label="Send">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="M12 21V3M4 11l8-8 8 8" />
+            </svg>
+          </button>
+        </div>
+      </form>
+      <p class="mt-3 text-center text-xs text-slate-500">
+        Messages stay in this tab until cleared or refreshed. Requests go to
+        Gemini.
+      </p>
+    </footer>
+    <dialog class="rounded-3xl shadow-xl p-7 w-[min(90vw,380px)]" id="login">
+      <form id="unlock" class="space-y-4">
+        <h2 class="text-xl font-semibold">✦ Open WhResponse</h2>
+        <p class="text-sm text-slate-600">
+          Enter your Render access token once on this trusted device. Sign out
+          to forget this session.
+        </p>
+        <input
+          class="rounded-xl p-3 border w-full"
+          id="token"
+          type="password"
+          autocomplete="off"
+          placeholder="Access token"
+          required
+        />
+        <p id="error" class="text-xs text-red-600"></p>
+        <button class="primary w-full">Continue</button>
+      </form>
+    </dialog>
+    <script>
+      const el = (id) => document.getElementById(id),
+        headers = { 'X-WhResponse': '1', 'Content-Type': 'application/json' };
+      const tabs = { chat: [], tts: [] },
+        drafts = { chat: '', tts: '' };
+      let mode = 'chat',
+        pending = false;
+      function unlock() {
+        if (!el('login').open) el('login').showModal();
+      }
+      el('login').oncancel = (e) => e.preventDefault();
+      async function session(extra = {}) {
+        try {
+          const r = await fetch('/session', {
+            method: 'POST',
+            headers: { ...headers, ...extra },
+          });
+          if (!r.ok) {
+            unlock();
+            if (extra.Authorization)
+              el('error').textContent = 'Check your access token.';
+            return;
+          }
+          el('token').value = '';
+          el('login').close();
+        } catch {
+          unlock();
+          el('error').textContent = 'Connection failed. Try again.';
+        }
+      }
+      el('unlock').onsubmit = (e) => {
+        e.preventDefault();
+        session({ Authorization: 'Bearer ' + el('token').value.trim() });
+      };
+      el('logout').onclick = async () => {
+        await session({ 'X-Logout': '1' });
+        location.reload();
+      };
+      function render() {
+        const chat = mode === 'chat',
+          list = tabs[mode];
+        for (const key of Object.keys(tabs))
+          el(key).setAttribute('aria-pressed', key === mode);
+        el('heading').textContent = chat
+          ? 'How can I help?'
+          : 'Turn words into speech';
+        el('desc').textContent = chat
+          ? 'Ask in Sinhala, English, or both.'
+          : 'Create a voice clip to play or download.';
+        el('draft').placeholder = chat
+          ? 'Message Gemini…'
+          : 'Enter text to read aloud…';
+        el('draft').maxLength = chat ? 4000 : 500;
+        el('label').textContent = chat
+          ? '✦  Gemini Flash-Lite'
+          : 'Kore  ·  500 characters';
+        el('intro').hidden = !!list.length;
+        el('suggest').replaceChildren();
+        for (const sample of chat
+          ? [
+              'Help me plan a trip',
+              'සිංහලෙන් කතාවක් කියන්න',
+              'Explain a concept',
+            ]
+          : ['ආයුබෝවන්! ඔබට කොහොමද?', 'Welcome! How can I help you?']) {
+          const b = document.createElement('button');
+          b.className = 'chip';
+          b.textContent = sample;
+          b.onclick = () => {
+            el('draft').value = sample;
+            el('draft').focus();
+          };
+          el('suggest').append(b);
+        }
+        const thread = el('thread');
+        thread.replaceChildren();
+        for (const item of list) {
+          const box = document.createElement('article'),
+            stamp = document.createElement('p'),
+            body = document.createElement('div');
+          if (item.user) box.className = 'ml-auto max-w-[88%] w-fit text-right';
+          stamp.className = 'stamp';
+          stamp.textContent =
+            (item.user ? 'You' : '✦ Gemini') +
+            ' · ' +
+            item.at +
+            (item.ms != null ? ' · ' + (item.ms / 1000).toFixed(2) + ' s' : '');
+          body.className = item.user
+            ? 'bubble rounded-3xl rounded-tr-md bg-indigo-100 px-5 py-3'
+            : 'bubble';
+          if (item.url) {
+            const audio = document.createElement('audio'),
+              link = document.createElement('a');
+            audio.controls = true;
+            audio.src = item.url;
+            audio.className = 'max-w-full';
+            link.href = item.url;
+            link.download = 'speech.wav';
+            link.textContent = 'Download WAV';
+            link.className = 'text-sm text-indigo-700';
+            body.append(audio, link);
+          } else body.textContent = item.text;
+          box.append(stamp, body);
+          thread.append(box);
+        }
+        el('scroll').scrollTop = el('scroll').scrollHeight;
+      }
+      for (const key of Object.keys(tabs))
+        el(key).onclick = () => {
+          drafts[mode] = el('draft').value;
+          mode = key;
+          el('draft').value = drafts[key];
+          el('notice').textContent = '';
+          render();
+        };
+      el('clear').onclick = () => {
+        for (const m of tabs[mode]) if (m.url) URL.revokeObjectURL(m.url);
+        tabs[mode] = [];
+        el('draft').value = '';
+        el('notice').textContent = '';
+        render();
+      };
+      const now = () =>
+        new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      el('draft').onkeydown = (e) => {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+          e.preventDefault();
+          el('compose').requestSubmit();
+        }
+      };
+      el('compose').onsubmit = async (e) => {
+        e.preventDefault();
+        const text = el('draft').value.trim();
+        if (!text || pending) return;
+        const list = tabs[mode],
+          chat = mode === 'chat',
+          start = performance.now();
+        pending = true;
+        for (const id of ['chat', 'tts', 'clear', 'send', 'draft'])
+          el(id).disabled = true;
+        el('notice').textContent = '';
+        el('draft').value = '';
+        list.push({ user: true, text, at: now() });
+        const messages = list.slice(-31).map((m) => m.text);
+        while (
+          new Blob([JSON.stringify({ messages })]).size > 125000 &&
+          messages.length > 1
+        )
+          messages.splice(0, 2);
+        list.push({
+          text: chat ? 'Thinking…' : 'Generating speech…',
+          at: now(),
+        });
+        render();
+        try {
+          const r = await fetch('/' + mode, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(chat ? { messages } : { text }),
+          });
+          if (r.status === 401) unlock();
+          if (!r.ok)
+            throw Error(
+              r.status === 429
+                ? 'Busy. Please try again shortly.'
+                : 'Request failed. Please try again.',
+            );
+          const reply = chat
+            ? { text: (await r.json()).answer }
+            : { url: URL.createObjectURL(await r.blob()) };
+          list[list.length - 1] = {
+            ...reply,
+            ms: performance.now() - start,
+            at: now(),
+          };
+        } catch (err) {
+          list.splice(-2);
+          el('draft').value = text;
+          el('notice').textContent = err.message;
+        } finally {
+          pending = false;
+          for (const id of ['chat', 'tts', 'clear', 'send', 'draft'])
+            el(id).disabled = false;
+          render();
+          el('draft').focus();
+        }
+      };
+      render();
+      session();
+    </script>
+  </body>
+</html>

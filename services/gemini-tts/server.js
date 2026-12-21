@@ -52,8 +52,10 @@ function wav(pcm) {
   return Buffer.concat([header, pcm]);
 }
 
-const browserPage = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>WhResponse TTS</title><style>body{font:16px system-ui,sans-serif;background:#f4f6f8;color:#17212b;margin:0;padding:24px}main{max-width:600px;margin:40px auto;background:white;border:1px solid #ddd;border-radius:16px;padding:24px}label{display:block;margin:18px 0 6px}textarea,input,button,audio{box-sizing:border-box;width:100%;font:inherit}textarea,input{padding:12px;border:1px solid #aaa;border-radius:8px}button{margin:20px 0;padding:12px;background:#146c55;color:white;border:0;border-radius:8px}button:disabled{opacity:.6}#status{overflow-wrap:anywhere}</style><main><h1>WhResponse TTS</h1><p>Generate Sinhala or English speech.</p><form id=\"form\"><label for=\"token\">TTS Bearer token</label><input id=\"token\" type=\"password\" required autocomplete=\"off\"><label for=\"speech\">Text</label><textarea id=\"speech\" rows=\"5\" maxlength=\"500\" required>ආයුබෝවන්, ඔබට කොහොමද?</textarea><button id=\"go\">Generate speech</button></form><p id=\"status\" role=\"status\"></p><audio id=\"audio\" controls hidden></audio></main><script>const form=document.getElementById('form'),token=document.getElementById('token'),speech=document.getElementById('speech'),go=document.getElementById('go'),status=document.getElementById('status'),audio=document.getElementById('audio');let url;form.addEventListener('submit',async e=>{e.preventDefault();go.disabled=true;audio.pause();audio.hidden=true;if(url){URL.revokeObjectURL(url);audio.removeAttribute('src');url=null;}status.textContent='Generating speech…';const start=performance.now();try{const r=await fetch('/tts',{method:'POST',headers:{'Authorization':'Bearer '+token.value.trim(),'Content-Type':'application/json'},body:JSON.stringify({text:speech.value}),cache:'no-store'});if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error('HTTP '+r.status+': '+(d.error||'Request failed')+(r.headers.get('Retry-After')?' — retry after '+r.headers.get('Retry-After')+' seconds':''));}if(!r.headers.get('Content-Type')?.startsWith('audio/wav'))throw new Error('Unexpected audio format');url=URL.createObjectURL(await r.blob());audio.src=url;audio.hidden=false;status.textContent='Ready in '+((performance.now()-start)/1000).toFixed(1)+' seconds. Press play to listen.';audio.play().catch(()=>{});}catch(err){status.textContent=err.message;}finally{go.disabled=false;}});</script></html>";
-
+import {readFileSync} from 'node:fs';
+import {browserSession,createChat} from './chat.js';
+const browserPage=readFileSync(new URL('./index.html',import.meta.url),'utf8').replace('/*TAILWIND*/',()=>readFileSync(new URL('./app.css',import.meta.url),'utf8'));
+const chat=createChat(keys);
 import { models, speechBody, readSpeech } from './stream.js';
 const active = new Map();
 // Optional digest lets clients detect a truncated stream even behind HTTP proxies.
@@ -71,9 +73,15 @@ const server = createServer(async (req, res) => {
     return res.end('ok\n');
   }
   const stream = req.url === '/tts/stream';
-  if (req.method !== 'POST' || (!stream && req.url !== '/intent' && req.url !== '/tts')) return json(res, 404, 'not_found');
+  if (req.method !== 'POST' || (!stream && !['/chat','/session','/intent','/tts'].includes(req.url))) return json(res, 404, 'not_found');
   if (!TTS_BEARER_TOKEN || !keys.length) return json(res, 503, 'tts_not_configured');
-  if (!authorized(req)) return json(res, 401, 'unauthorized');
+  if (req.url === '/session') {
+    if(req.headers['x-whresponse']!=='1')return json(res,403,'forbidden');
+    return browserSession(req,res,authorized,json);
+  }
+  const browser = ['/chat','/tts'].includes(req.url) && browserSession(req,res,authorized,json);
+  if (!browser && !authorized(req)) return json(res, 401, 'unauthorized');
+  if(req.url==='/chat') return chat(req,res,json);
   if (req.url === '/intent') return intent(req,res,json);
   const chunks = [];
   let size = 0;

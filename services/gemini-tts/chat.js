@@ -1,0 +1,107 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
+const lifetime = 30 * 86400;
+function sign(expiry) {
+  return createHmac('sha256', process.env.TTS_BEARER_TOKEN)
+    .update('studio:' + expiry)
+    .digest('hex');
+}
+export function browserSession(req, res, authorized, json) {
+  if (req.headers['x-whresponse'] !== '1') return false;
+  const [, expiry, signature] =
+    req.headers.cookie?.match(
+      /(?:^|; )__Host-wh=([0-9]+)\.([a-f0-9]{64})(?:;|$)/,
+    ) || [];
+  const valid =
+    Number(expiry) > Date.now() &&
+    timingSafeEqual(Buffer.from(signature), Buffer.from(sign(expiry)));
+  if (req.url !== '/session') return valid;
+  if (req.headers.authorization) {
+    if (!authorized(req)) return json(res, 401, 'invalid_token');
+    const until = Date.now() + lifetime * 1000;
+    res.setHeader(
+      'Set-Cookie',
+      '__Host-wh=' +
+        until +
+        '.' +
+        sign(String(until)) +
+        '; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=' +
+        lifetime,
+    );
+  } else if (req.headers['x-logout']) {
+    res.setHeader(
+      'Set-Cookie',
+      '__Host-wh=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0',
+    );
+  } else if (!valid) return json(res, 401, 'login_required');
+  res.writeHead(204);
+  res.end();
+}
+export function createChat(keys) {
+  let cursor = 0,
+    running = 0;
+  return async (req, res, json) => {
+    if (running >= 3) return json(res, 503, 'busy');
+    running++;
+    const controller = new AbortController();
+    res.once('close', () => controller.abort());
+    try {
+      let size = 0;
+      const chunks = [];
+      for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+        if ((size += chunk.length) > 131072) return json(res, 413, 'too_long');
+        chunks.push(chunk);
+      }
+      let messages;
+      try {
+        messages = JSON.parse(Buffer.concat(chunks)).messages;
+      } catch {}
+      if (
+        !Array.isArray(messages) ||
+        messages.length > 31 ||
+        messages.length % 2 !== 1 ||
+        messages.some((t) => typeof t !== 'string' || !t.trim())
+      )
+        return json(res, 400, 'invalid_messages');
+      const r = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+        {
+          method: 'POST',
+          redirect: 'error',
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(45000),
+          ]),
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': keys[cursor++ % keys.length],
+          },
+          body: JSON.stringify({
+            contents: messages.map((text, i) => ({
+              role: i % 2 ? 'model' : 'user',
+              parts: [{ text }],
+            })),
+            generationConfig: {
+              maxOutputTokens: 2048,
+              thinkingConfig: { thinkingLevel: 'MINIMAL' },
+            },
+          }),
+        },
+      );
+      if (!r.ok) {
+        await r.body?.cancel();
+        return json(res, r.status === 429 ? 429 : 502, 'chat_unavailable');
+      }
+      const answer = (await r.json()).candidates?.[0]?.content?.parts
+        ?.filter((p) => !p.thought)
+        .map((p) => p.text)
+        .join('');
+      if (!answer) return json(res, 502, 'no_answer');
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ answer }));
+    } catch {
+      if (!res.destroyed) json(res, 502, 'chat_unavailable');
+    } finally {
+      running--;
+    }
+  };
+}
