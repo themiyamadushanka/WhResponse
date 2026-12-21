@@ -1,12 +1,79 @@
-# WhResponse 1.0.2
+# WhResponse · Node.js SDK preview
 
-**Developer preview** · [Install the SDK and choose terminal, web or custom QR login](docs/sdk.md).
+[SDK guide](docs/sdk.md) · [Voice bot example](examples/basic.mjs) · [Custom QR example](examples/custom-qr.mjs) · [Standalone app](#standalone-app)
 
 WhResponse answers WhatsApp Web voice calls on a Linux host. It can play a greeting, transcribe callers with Azure Speech and speak AI replies in Sinhala or English. Hospital booking is an [optional demo](extras/hospital/README.md).
 
 Use a dedicated test account and consenting callers. WhatsApp Web calling must be available to your account and browser. Keep the dashboard private. Call transcripts may appear in logs and provider requests.
 
-## Start in one window
+## Link WhatsApp in a new project
+
+Use Linux, Git and Node.js 22 or later. Install the preview directly from GitHub. You can test linking without API keys.
+
+```bash
+mkdir my-agent && cd my-agent
+npm init -y
+npm install git+https://github.com/themiyamadushanka/WhResponse.git#feature/sdk-v2
+npx playwright install --with-deps chromium
+printf '\n.env\nprofile/\nnode_modules/\n' >> .gitignore
+npx whresponse init
+npx whresponse start
+```
+
+On your phone, open **WhatsApp → Linked devices → Link a device** and scan the terminal QR. Wait for **WhatsApp linked**. Press **Ctrl+C** to stop. Restart from the same directory to reuse the saved session in `profile/`.
+
+| Where to scan | Setup |
+| --- | --- |
+| Terminal | The default CLI mode prints a QR in an interactive terminal. |
+| Private dashboard | Set `QR_MODE=web` and a strong `QR_PASSWORD` in `.env`. Restart, open [localhost](http://127.0.0.1:10000) and sign in as `admin`. For a VPS, use [SSH forwarding](docs/sdk.md#embed-in-javascript-or-typescript). |
+| Your own app | Use `qr: 'custom'` and display the PNG from the [`qr` event](examples/custom-qr.mjs) in an authenticated view. |
+
+**Keep QR images, credentials and the browser profile private.** Run only one bot per Linux audio session. Use a separate test environment if your production bot is already running.
+
+## Answer a call with AI
+
+On Debian or Ubuntu, install the audio tools with `sudo apt-get install -y pulseaudio pulseaudio-utils`. In the generated `.env`, fill in your Azure Speech key and region, Azure OpenAI endpoint, API key and deployment name. Azure usage may incur charges.
+
+**CLI** — Set `AUTO_ANSWER=1`, customize `GREETING_TEXT` and `AI_INSTRUCTIONS`, then run `npx whresponse start`. The default `AUTO_ANSWER=0` keeps the CLI in login-only mode.
+
+**JavaScript** — To control the bot from your own code, stop the CLI and save this example as `bot.mjs`. This example enables automatic pickup directly in code.
+
+```js
+import { WhResponse } from 'whresponse';
+
+const bot = new WhResponse({
+  qr: 'terminal',
+  languages: ['en-US', 'si-LK'],
+  autoAnswer: true,
+  greeting: 'Hello, this is an AI assistant. This call will be transcribed. How can I help?',
+  instructions: 'Keep answers short and friendly.',
+  speech: {
+    provider: 'azure',
+    key: process.env.AZURE_SPEECH_KEY,
+    region: process.env.AZURE_SPEECH_REGION,
+  },
+  ai: {
+    provider: 'azure',
+    endpoint: process.env.AZURE_OPENAI_ENDPOINT,
+    key: process.env.AZURE_OPENAI_API_KEY,
+    model: process.env.AZURE_OPENAI_DEPLOYMENT || 'gpt-5-mini',
+  },
+});
+bot.on('connected', () => console.log('WhatsApp linked'));
+bot.on('callEnded', () => console.log('Call ended'));
+bot.on('error', error => console.error(error.message));
+process.once('SIGINT', () => void bot.stop());
+process.once('SIGTERM', () => void bot.stop());
+await bot.start();
+```
+
+Run `node --env-file=.env bot.mjs` and place a test call from another phone. Try “Continue in English” or “සිංහලෙන් කතා කරමු” to change languages during the call.
+
+See the [SDK guide](docs/sdk.md) for manual pickup, transcript events, custom AI replies and TypeScript support.
+
+## Standalone app
+
+The remaining instructions apply to a clone of the WhResponse repository. Run these commands from the repository root.
 
 On a configured Linux computer run `npm start` for the bilingual AI assistant or `npm run hospital` for the booking demo. Only hospital mode loads the appointments page and booking API. Both commands start the bot and dashboard together. Stop the current mode with **Ctrl+C** before switching.
 
