@@ -146,7 +146,7 @@ export async function handleSpeech({
     idleStart = 0;
   }
   signal.addEventListener('abort', clearIdle, { once: true });
-  function armIdle() {
+  function armIdle(reminded = false) {
     if (!clinic || !hangup || signal.aborted || !lastSpoken) return;
     clearTimeout(idleTimer);
     if (!idleStart) idleStart = Date.now();
@@ -155,23 +155,28 @@ export async function handleSpeech({
       async () => {
         if (signal.aborted || version !== idleVersion) return;
         try {
-          if (Date.now() - idleStart >= 30000) {
+          if (reminded || Date.now() - idleStart >= 30000) {
             await speakReply(
               lastLocale === 'si-LK'
                 ? 'ඔබට සුබ දවසක්!'
                 : 'I’ll end the call for now. Thank you for calling.',
-              lastLocale,
+              lastLocale, true,
             );
             if (!signal.aborted && version === idleVersion) await hangup();
             return;
           }
-          await speakReply(lastSpoken, lastLocale);
-          if (version === idleVersion) armIdle();
+          const check = lastLocale === 'si-LK' ? 'මාව ඇහෙනවද?' : 'Can you hear me?';
+          log('[AI] Silence check');
+          try {
+            await speakReply(check, lastLocale, true);
+          } finally {
+            if (version === idleVersion) armIdle(true);
+          }
         } catch (e) {
           if (!signal.aborted) log('[AI] Idle reminder failed', e.message);
         }
       },
-      Math.min(5000, Math.max(0, 30000 - (Date.now() - idleStart))),
+      reminded ? Math.max(0, 30000 - (Date.now() - idleStart)) : 12000,
     );
   }
   function interrupt(text) {
@@ -219,7 +224,7 @@ export async function handleSpeech({
         return speakReply(text, language);
       },
     });
-  async function speakReply(text, language) {
+  async function speakReply(text, language, idlePrompt = false) {
     const configured = process.env.REPLY_VOICE || process.env.GREETING_VOICE;
     const voice = configured?.startsWith(language + '-')
       ? configured
@@ -242,9 +247,9 @@ export async function handleSpeech({
         : await azure();
       playback.throwIfAborted();
       log('[TIMING] synthesis-ms', Math.round(performance.now() - synthesisStart));
-      clinic?.playing();
+      if (!idlePrompt) clinic?.playing();
       await play(pcm, playback);
-      clinic?.played();
+      if (!idlePrompt) clinic?.played();
       const ending = () => replyTurn === callerTurn &&
         (clinic ? clinic.shouldHangup(text) : text.trim() === farewell(language));
       if (hangup && ending() && process.env.AUTO_HANGUP !== '0') {

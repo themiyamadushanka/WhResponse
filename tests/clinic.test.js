@@ -346,3 +346,60 @@ test('language request preserves a suggested doctor, finish needs no booking or 
   call.received();
   assert.ok(!call.shouldHangup(end));
 });
+
+test('misheard names and audio checks keep the slot and accept spelled letters', async t => {
+  const { store } = fixture(t);
+  const call = channelSession(store, {}, (_, text) => {
+    if (text === 'Kamal tomorrow at eleven') return {doctor:'kamal', date, time:'11:00'};
+    assert.ok(['Some noise. Broken words.', 'පැහැදිලි නැහැ.'].includes(text));
+    return { intent: 'unknown' };
+  });
+  const ask = text => {
+    call.received();
+    return call.answer(text, 'en-US', signal);
+  };
+  assert.match(await ask('Kamal tomorrow at eleven'), /patient’s name/);
+  assert.match(await ask('Some noise. Broken words.'), /first name slowly/);
+  assert.match(await ask('පැහැදිලි නැහැ.'), /spell/);
+  assert.match(await ask('හලෝ.'), /I can hear you/);
+  assert.match(await ask('Hello.'), /I can hear you/);
+  assert.match(await ask('A-N-D-R-E-W.'), /Andrew.*Kamal.*11 AM.*Shall/);
+  assert.ok(store.slot('kamal',date,'11:00').free);
+});
+
+test('hospital silence prompts once then closes without replaying the last question', async t => {
+  const { handleSpeech } = await import('../src/greeting.js');
+  const { store } = fixture(t);
+  const controller = new AbortController();
+  const played = [];
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 100000 });
+  let ready;
+  const listening = new Promise(resolve => { ready = resolve; });
+  const task = handleSpeech({
+    speech: {language:'en-US'}, ai: {clinic:store}, signal: controller.signal,
+    report() {}, log() {},
+    recognize: async () => {
+      const done = once(controller.signal, 'abort');
+      ready();
+      await done;
+    },
+    synthesize: async (_, {text}) => text,
+    play: async text => played.push(text),
+    hangup: () => controller.abort(),
+  });
+  await listening;
+  const advance = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  await advance(11000);
+  assert.deepEqual(played, []);
+  await advance(1000);
+  await advance(17000);
+  assert.deepEqual(played, ['Can you hear me?']);
+  await advance(1000);
+  assert.equal(controller.signal.aborted, true);
+  await task;
+  assert.equal(played.length, 2);
+  assert.match(played[1], /Thank you for calling/);
+});

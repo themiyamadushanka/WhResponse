@@ -117,6 +117,7 @@ export function channelSession(store, config, extract = interpret, render = natu
     sequence = 0,
     readback,
     reading = false,
+    missedNames = 0,
     lastAction = '',
     history = [];
   let closing;
@@ -212,8 +213,16 @@ export function channelSession(store, config, extract = interpret, render = natu
     if (!text.includes('?') && (done.test(words) ||
         (booked && lastAction === 'saved' && (no || thanks.test(words) || words === 'no thank you'))))
       return close();
+    if (lastAction === 'name' && !pending && !booked &&
+        /^(?:hello|hi|hey|can you hear me|are you there|හලෝ|හෙලෝ|මාව ඇහෙනවද|ඇහෙනවද)$/u.test(words))
+      return fixed('name', say('ඔව්, මට ඇහෙනවා. නම හෙමින් කියන්න පුළුවන්ද?',
+        'Yes, I can hear you. Could you say the name slowly?'));
+    // Only join isolated letters while collecting the patient name.
+    const spelled = lastAction === 'name' && /^(?:[a-z][ .,-]+){2,24}[a-z][.]?$/i.test(text.trim())
+      ? words[0].toUpperCase() + words.replace(/[^a-z]/g, '').slice(1)
+      : undefined;
     const statedName = !booked && !suggestion && state.doctor
-      ? introducedName(text, ['name','confirm','time'].includes(lastAction))
+      ? spelled || introducedName(text, ['name','confirm','time'].includes(lastAction))
       : undefined;
     let input = statedName ? { name: statedName } : undefined;
     const accepts = yes || (!text.includes('?') && acceptsSuggestion(words));
@@ -477,10 +486,15 @@ export function channelSession(store, config, extract = interpret, render = natu
       );
     }
     if (!state.name) {
-      lastAction = 'name';
-      const reply = say('රෝගියාගේ නම කියන්න පුළුවන්ද?', 'May I have the patient’s name, please?');
-      history.push({ caller: text, assistant: reply });
-      return reply;
+      if (lastAction !== 'name') missedNames = 0;
+      else missedNames++;
+      if (missedNames === 1)
+        return fixed('name', say('සමාවෙන්න, නම පැහැදිලි නැහැ. මුල් නම හෙමින් කියන්න පුළුවන්ද?',
+          'Sorry, I missed the name. Could you say just the first name slowly?'));
+      if (missedNames > 1)
+        return fixed('name', say('මුල් නම ඉංග්‍රීසි අකුරෙන් එක අකුර බැගින් කියන්න පුළුවන්ද?',
+          'Could you spell the first name, one letter at a time?'));
+      return fixed('name', say('රෝගියාගේ නම කියන්න පුළුවන්ද?', 'May I have the patient’s name, please?'));
     }
     return askConfirm();
   }
