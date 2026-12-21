@@ -6,6 +6,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node run.js",
+    "greet": "bash start-greeting.sh",
     "probe": "node probe.js",
     "test": "node --test"
   },

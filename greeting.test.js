@@ -1,0 +1,62 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {setTimeout as delay} from 'node:timers/promises';
+import {handleSpeech,playGreeting,greetingOptions} from './greeting.js';
+
+test('one Sinhala greeting precedes final caller text, ignoring late results',async()=>{
+  const options=greetingOptions('si-LK',{});
+  assert.match(options.text,/ආයුබෝවන්/);
+  assert.match(options.voice,/^si-LK-/);
+  const events=[];
+  const controller=new AbortController();
+  await handleSpeech({
+    greeting:Buffer.from([1,2]),signal:controller.signal,settleMs:0,
+    report:()=>{},log:(...args)=>events.push(args),
+    play:async()=>events.push('greeting'),
+    recognize:async({onText})=>{
+      onText('හෙලෝ');
+      controller.abort();
+      onText('late');
+    }
+  });
+  assert.deepEqual(events,['greeting',['[USER]','හෙලෝ']]);
+});
+
+test('hangup during greeting cancels playback without starting recognition',async()=>{
+  const controller=new AbortController();
+  let listened=false;
+  await assert.rejects(handleSpeech({
+    greeting:Buffer.alloc(2),signal:controller.signal,report:()=>{},settleMs:0,
+    play:async(_,signal)=>{controller.abort();signal.throwIfAborted();},
+    recognize:async()=>{listened=true;}
+  }),{name:'AbortError'});
+  assert.equal(listened,false);
+});
+
+test('PulseAudio routes greeting only into the virtual microphone',
+  {skip:process.env.TEST_PULSE!=='1',timeout:10000},async t=>{
+    function capture(source){
+      const chunks=[];
+      const proc=spawn('parec',['--raw','--format=s16le','--rate=16000',
+        '--channels=1','--latency-msec=50','--device='+source]);
+      t.after(()=>proc.kill());
+      proc.stdout.on('data',chunk=>chunks.push(chunk));
+      return ()=>Buffer.concat(chunks);
+    }
+    const mic=capture('wa_input');
+    const caller=capture('wa_out.monitor');
+    await delay(400);
+    const tone=Buffer.alloc(32000);
+    for(let i=0;i<16000;i++) tone.writeInt16LE(Math.round(8000*Math.sin(i*0.2)),2*i);
+    await playGreeting(tone,new AbortController().signal);
+    await delay(300);
+    function peak(data){
+      assert.ok(data.length>16000);
+      let max=0;
+      for(let i=0;i<data.length;i+=2) max=Math.max(max,Math.abs(data.readInt16LE(i)));
+      return max;
+    }
+    assert.ok(peak(mic())>1000);
+    assert.ok(peak(caller())<100);
+  });

@@ -1,5 +1,27 @@
 # WhResponse v0.0.1
-Experimental WhatsApp Web call transcription. No TTS, RAG or automatic hangup. Use consenting test callers; audio goes to Azure Speech. Real calls are unverified.
+Experimental WhatsApp Web call transcription. Optional Azure spoken greeting and caller transcription. Use consenting test callers; audio goes to Azure Speech. Live greeting and recognition require testing with your Azure account.
+
+## Answer, greet and transcribe in Codespaces
+
+After installing the dependencies below, stop any previous cloud.js process
+and run `npm run greet`. This starts the cloud dashboard on port 10000 by
+default. Keep the port private. Use a fresh QR_PASSWORD, AZURE_SPEECH_REGION
+and AZURE_SPEECH_KEY via Codespaces secrets or the terminal prompts.
+The region must match the Speech resource. Azure usage may incur charges.
+
+The launcher enables AUTO_ANSWER, CHECK_MIC, TRANSCRIBE and GREET.
+It answers every matching voice call. Use only consenting test callers.
+Azure synthesizes one greeting at startup. If preparation fails, the monitor
+does not start. After each answer the greeting plays through wa_input.
+Wait until it finishes before speaking. Audio from wa_out.monitor then goes
+to Azure and final phrases appear in terminal logs as `[USER] ...`.
+The app does not create transcript files. Keep terminal output private.
+
+Defaults are SPEECH_LANGUAGE=si-LK and GREETING_VOICE=si-LK-ThiliniNeural.
+Set GREETING_TEXT to customize the message. For English, run
+`SPEECH_LANGUAGE=en-US npm run greet`. Restart to change the cached greeting.
+To test routing on an idle isolated audio server, run
+`TEST_PULSE=1 bash setup-audio.sh node greeting.test.js`.
 
 ## Ubuntu VPS setup
 Use Node.js 20+, non-root user, and a private graphical desktop or SSH X forwarding.
@@ -27,7 +49,7 @@ Use en-US for English. Final recognized phrases print as `[USER] ...`. Recogniti
 Set a private QR_PASSWORD and keep port 10000 private. Run
 `AUTO_ANSWER=1 node cloud.js` and link WhatsApp if needed. Without this flag
 the server stays in inspection mode. The monitor answers any matching caller.
-Use a dedicated test account with consenting callers. The virtual mic is silent.
+Use a dedicated test account with consenting callers. The virtual mic is silent unless greeting playback is enabled.
 
 The default English UI matcher looks for a voice or audio call label,
 Decline or Reject, and one Accept or Answer button in the same prompt.

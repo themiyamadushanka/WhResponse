@@ -1,7 +1,6 @@
 import {callState, checkMicrophone} from './diagnostics.js';
 import {setTimeout as delay} from 'node:timers/promises';
-import {keepListening} from './lifecycle.js';
-import {transcribe} from './audio.js';
+import {handleSpeech} from './greeting.js';
 
 function controls(page, selectors) {
   if (selectors) {
@@ -22,7 +21,7 @@ function controls(page, selectors) {
   return {incoming, answer, end:button(/^(hang ?up( call)?|end (voice |audio )?call|leave call)$/i)};
 }
 
-export async function monitorCalls(page, {selectors, report, speech, interval=500}) {
+export async function monitorCalls(page, {selectors, report, speech, greeting, interval=500}) {
   const {incoming, answer, end} = controls(page, selectors);
   const waiting = 'Waiting for incoming voice calls';
   // WhatsApp can move the active call into a separate browser window.
@@ -102,12 +101,15 @@ export async function monitorCalls(page, {selectors, report, speech, interval=50
         await delay(interval);
       }
       if (!attempted || page.isClosed() || !await activeCall()) continue;
-      report(speech ? 'Connected, starting transcription' : 'Connected, transcription off');
+      if (!speech) report('Connected, transcription off');
       const controller = new AbortController();
-      const listening = speech && keepListening({
-        signal:controller.signal,
-        recognize:signal => transcribe({...speech,signal,onText:text=>console.log('[USER]',text)}),
-        onError:error => console.error('[STT] Retrying',error.message)
+      const listening = speech && handleSpeech({
+        speech,greeting,signal:controller.signal,report
+      }).catch(error=>{
+        if (!controller.signal.aborted) {
+          console.error('[SPEECH]',error.message);
+          report('Speech stopped for this call, check logs');
+        }
       });
       try {
         let misses = 0;

@@ -1,3 +1,4 @@
+import {greetingOptions,synthesizeGreeting} from './greeting.js';
 import {monitorCalls} from "./calls.js";
 import http from 'node:http';
 import {spawn,execFile} from 'node:child_process';
@@ -67,7 +68,14 @@ if(process.env.AUTO_ANSWER==='1'){
     status=message;
     console.log('[CALL]',message);
   };
-  await monitorCalls(client.page,{selectors,speech,report});
+  let greeting;
+  if (process.env.GREET==='1') {
+    if (!speech) throw Error('Set TRANSCRIBE=1 with GREET=1');
+    report('Preparing spoken greeting');
+    greeting=await synthesizeGreeting(speech,greetingOptions(speech.language));
+    console.log('[TTS] Greeting ready');
+  }
+  await monitorCalls(client.page,{selectors,speech,greeting,report});
 }
 }catch(e){status=started?'Call setup failed, check logs':'Browser startup failed, check logs';console.error('[STARTUP]',e);}
 }
