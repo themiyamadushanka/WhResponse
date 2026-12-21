@@ -1,3 +1,4 @@
+import { hasSinhalaTts, remoteSinhalaTts } from './remote-sinhala-tts.js';
 import { languageSelector } from './language.js';
 import { geminiText, geminiVoice, failover } from './gemini.js';
 import { farewell, conversation, streamReply } from './assistant.js';
@@ -25,6 +26,16 @@ export async function synthesizeGreeting(
   { voice, text, signal, rate = 0 },
   request = fetch,
 ) {
+  if (voice.startsWith('si-LK-') && hasSinhalaTts()) {
+    try {
+      const audio = await remoteSinhalaTts(text, signal);
+      console.log('[TTS] Remote Sinhala audio ready');
+      return audio;
+    } catch (error) {
+      signal?.throwIfAborted();
+      console.warn('[TTS] Remote Sinhala unavailable; using Azure fallback', error.message);
+    }
+  }
   if (!/^[a-z0-9]+$/.test(region)) throw Error('Use a region code such as eastasia');
   const locale = voice.match(/^([a-z]{2,3}-[A-Z]{2})-[a-zA-Z0-9:-]+$/)?.[1];
   if (!locale) throw Error('Invalid GREETING_VOICE name');
@@ -236,7 +247,9 @@ export async function handleSpeech({
     try {
       const synthesisStart = performance.now();
       const azure = () => synthesize(speech, { voice, text, signal: playback, rate });
-      const pcm = ai.geminiKey
+      const pcm = language === 'si-LK' && hasSinhalaTts()
+        ? await azure()
+        : ai.geminiKey
         ? await route(
             'voice',
             playback,

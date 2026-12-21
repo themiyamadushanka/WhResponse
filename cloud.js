@@ -1,3 +1,4 @@
+import { configureSinhalaTts } from './src/remote-sinhala-tts.js';
 import { openAIConfig } from './src/assistant.js';
 import { liveFeed, livePanel } from './src/live.js';
 import { speechSettings, aiSettings, geminiSettings } from './src/speech-settings.js';
@@ -42,6 +43,8 @@ if (ai && process.env.USE_GEMINI === '1') {
   ai.geminiKey = process.env.GEMINI_API_KEY?.trim() || (await geminiSettings().load()).key;
 }
 delete process.env.GEMINI_API_KEY;
+configureSinhalaTts(process.env.TTS_BEARER_TOKEN);
+delete process.env.TTS_BEARER_TOKEN;
 const speechKey = process.env.AZURE_SPEECH_KEY?.trim();
 delete process.env.AZURE_SPEECH_KEY;
 delete process.env.QR_PASSWORD;
