@@ -36,3 +36,26 @@ test('cloud monitor skips unrelated buttons and video, answers consecutive voice
     await page.close();
     await task;
   });
+
+import {callState, checkMicrophone} from './diagnostics.js';
+
+test('classifies visible warnings privately and releases the diagnostic microphone',
+  {skip:!process.env.TEST_CHROMIUM}, async t=>{
+    const browser=await chromium.launch({executablePath:process.env.TEST_CHROMIUM,
+      args:['--use-fake-device-for-media-stream']});
+    t.after(()=>browser.close());
+    const page=await browser.newPage({permissions:['microphone']});
+    await page.route('**/*', route=>route.fulfill({contentType:'text/html',
+      body:'<div role="dialog">Caller 12345: microphone permission denied</div><div hidden role="alert">network</div>'}));
+    await page.goto('https://web.whatsapp.com/');
+    assert.deepEqual(await page.evaluate(callState),{
+      dialogs:1,hints:['microphone','permission'],playing:false
+    });
+    await page.evaluate(()=>{
+      const devices=navigator.mediaDevices;
+      const get=devices.getUserMedia.bind(devices);
+      devices.getUserMedia=async options=>window.testStream=await get(options);
+    });
+    assert.equal(await page.evaluate(checkMicrophone),'live');
+    assert.equal(await page.evaluate(()=>window.testStream.getTracks()[0].readyState),'ended');
+  });

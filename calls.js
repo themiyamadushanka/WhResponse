@@ -1,3 +1,4 @@
+import {callState, checkMicrophone} from './diagnostics.js';
 import {setTimeout as delay} from 'node:timers/promises';
 import {keepListening} from './lifecycle.js';
 import {transcribe} from './audio.js';
@@ -33,6 +34,9 @@ export async function monitorCalls(page, {selectors, report, speech, interval=50
     }
     return false;
   }
+  if (process.env.CHECK_MIC === '1') {
+    console.log('[MIC]',await page.evaluate(checkMicrophone));
+  }
   let attempted = false;
   page.on('popup',()=>console.log('[CHECK] Browser popup opened'));
   report(waiting);
@@ -67,26 +71,24 @@ export async function monitorCalls(page, {selectors, report, speech, interval=50
         report('Answer disabled or covered, waiting for prompt');
         continue;
       }
+      const before = await page.evaluate(callState);
+      console.log('[BEFORE]',JSON.stringify(before));
       // Native controls support keyboard activation even during animation.
       // For custom controls use Playwright's checked pointer input.
       if (target.native) await answer.press('Enter',{timeout:1500});
       else await answer.click({timeout:3000});
       attempted = true;
       report('Answer input sent, checking for active call');
-      let diagnosticAt = Date.now()+1500;
+      let previousCheck;
       const deadline = Date.now()+15000;
       let gone = false;
       while (!page.isClosed() && !await activeCall()) {
         const ringing = await incoming.count() > 0;
-        if (Date.now() >= diagnosticAt) {
-          diagnosticAt = Infinity;
-          const state = await page.evaluate(() => ({
-            dialogs: document.querySelectorAll('[role=dialog],dialog[open]').length,
-            playing: [...document.querySelectorAll('audio,video')].some(m=>!m.paused && !!m.srcObject),
-            microphoneWarning: /microphone.*(permission|blocked|access)|allow.*microphone/i.test(
-              [...document.querySelectorAll('[role=dialog],[role=alert]')].map(el=>el.innerText).join(' '))
-          }));
-          console.log('[CHECK]',JSON.stringify({...state,ringing,windows:page.context().pages().length}));
+        const state = await page.evaluate(callState);
+        const check = JSON.stringify({...state,ringing,windows:page.context().pages().length});
+        if (check !== previousCheck) {
+          console.log('[CHECK]',check);
+          previousCheck = check;
         }
         if (!ringing) gone = true;
         if (gone && ringing) {

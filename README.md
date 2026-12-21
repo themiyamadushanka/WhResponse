@@ -41,3 +41,9 @@ and does not confirm login or call support.
 To send audio to Azure and log transcripts, also set TRANSCRIBE=1,
 AZURE_SPEECH_KEY and AZURE_SPEECH_REGION. SPEECH_LANGUAGE defaults to si-LK.
 Run simulated browser tests with `TEST_CHROMIUM=/usr/bin/chromium npm test`.
+
+For call troubleshooting use CHECK_MIC=1 with AUTO_ANSWER=1. Chromium briefly
+opens its default microphone at startup and stops the tracks immediately.
+A live track confirms local input availability only. Compare [BEFORE] and
+[CHECK] for visible dialog counts and English keyword hints. These are
+diagnostic clues and may include unrelated dialogs.
