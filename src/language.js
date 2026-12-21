@@ -1,10 +1,15 @@
-// This closure belongs to exactly one call. Only the opening phrase can select the reply language.
+export function languageOnly(words) {
+  return /^(?:(?:can|could|shall) (?:you|we) )?(?:please )?(?:(?:continue|switch|reply|answer|respond|speak|talk|use|change) )?(?:(?:(?:the|our|this) )?(?:conversation|call|language) )?(?:in |to )?(?:english|sinhala|sinhalese)(?: please)?$|^(?:සිංහලෙන්|ඉංග්‍රීසියෙන්|ඉංග්රිසියෙන්)(?: කතා ?(?:කරන්න|කරමු|කමු))?$/u.test(words);
+}
+
+// This closure belongs to exactly one call. Only explicit requests override the initial language.
 export function languageSelector(initial = 'si-LK') {
   let pinned;
   return (text, detected) => {
-    if (pinned) return pinned;
     const t = text
       .toLowerCase()
+      .replace(/[’]/g, "'")
+      .replace(/\b(the |our |this )?(conversation|call|language) (in|to) /g, '$3 ')
       .replace(/[.,!?।]/gu, ' ')
       .replace(/\s+/g, ' ')
       .trim();
@@ -15,7 +20,7 @@ export function languageSelector(initial = 'si-LK') {
     ].at(-1);
     if (target) {
       const rest = t.replace(target[1], '').trim();
-      const request =
+      const request = languageOnly(t) ||
         /^(please |in |to )?(english|sinhala|sinhalese)( please)?$/.test(t) ||
         /\b(switch|change|speak|talk|answer|reply|respond|continue|use|communicate)( to| in| back to| with me in| the language to| from (?:english|sinhala|sinhalese) to)? (english|sinhala|sinhalese)\b/.test(
           t,
@@ -24,7 +29,7 @@ export function languageSelector(initial = 'si-LK') {
           t,
         ) ||
         !rest;
-      if (request && !/\b(don't|do not|stop|never)\b|එපා/u.test(t)) {
+      if (request && !/\b(don't|do not|stop|never|not|can't|cannot)\b|එපා/u.test(t)) {
         pinned = /^(english|ඉංග්)/u.test(target[1]) ? 'en-US' : 'si-LK';
       }
     }

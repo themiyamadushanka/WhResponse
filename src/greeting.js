@@ -1,6 +1,6 @@
 import { languageSelector } from './language.js';
 import { geminiText, geminiVoice, failover } from './gemini.js';
-import { conversation, streamReply } from './assistant.js';
+import { farewell, conversation, streamReply } from './assistant.js';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { keepListening } from './lifecycle.js';
@@ -134,7 +134,7 @@ export async function handleSpeech({
   const selectLanguage = languageSelector(speech?.language);
   const route = failover(log);
   const azureAsk = ask || streamReply;
-  let currentReply,
+  let callerTurn = 0, replyTurn, currentReply,
     idleTimer,
     idleStart = 0,
     lastSpoken,
@@ -190,6 +190,7 @@ export async function handleSpeech({
       log,
       emit,
       ask: async (config, messages, signal, delta, language) => {
+        replyTurn = callerTurn;
         if (clinic) return clinic.answer(messages.at(-1).content, language, signal);
         const azure = () => azureAsk(config, messages, signal, delta);
         if (!ai.geminiKey) return azure();
@@ -244,9 +245,11 @@ export async function handleSpeech({
       clinic?.playing();
       await play(pcm, playback);
       clinic?.played();
-      if (hangup && clinic?.shouldHangup(text) && process.env.AUTO_HANGUP !== '0') {
+      const ending = () => replyTurn === callerTurn &&
+        (clinic ? clinic.shouldHangup(text) : text.trim() === farewell(language));
+      if (hangup && ending() && process.env.AUTO_HANGUP !== '0') {
         await delay(500, undefined, { signal: playback });
-        if (clinic.shouldHangup(text)) {
+        if (ending()) {
           lastSpoken = undefined;
           await hangup();
         }
@@ -284,6 +287,7 @@ export async function handleSpeech({
         onText: (text, detected) => {
           if (signal.aborted || !text.trim()) return;
           clearIdle();
+          callerTurn++;
           clinic?.received();
           interrupt(text);
           log('[USER]', text);

@@ -14,10 +14,11 @@ the original Azure mode or `BILINGUAL=1 npm run ai` for bilingual Azure only.
 
 The existing Azure greeting plays before the caller speaks. Azure Speech
 can recognize Sinhala and English throughout the call. The first recognized
-phrase sets the reply language for the whole call. An opening request like
-“Speak English” takes priority over detection. Later words, names and requests
-cannot switch the reply language. Hang up and call again to choose a different
-language. Short opening phrases can be misidentified. Language and memory reset after hangup.
+phrase sets the reply language. Say “Continue in English” or “සිංහලෙන් කතා කරමු”
+to change it during the call. Names and incidental words leave the choice unchanged.
+When the caller clearly finishes, the assistant can say goodbye and hang up
+without waiting for thanks. Set AUTO_HANGUP=0 to disable farewell-triggered hangup.
+Short opening phrases can be misidentified. Language and memory reset after hangup.
 
 Gemini receives final caller text and recent turns. Gemini TTS receives the
 reply. Avoid sensitive content, especially on the Google free tier. Azure

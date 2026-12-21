@@ -1,5 +1,6 @@
+import { languageOnly } from '../../src/language.js';
 import { doctors, hours, validName } from './schedule.js';
-import { streamReply } from '../../src/assistant.js';
+import { farewell, streamReply } from '../../src/assistant.js';
 
 const months =
   'ජනවාරි පෙබරවාරි මාර්තු අප්‍රේල් මැයි ජූනි ජූලි අගෝස්තු සැප්තැම්බර් ඔක්තෝබර් නොවැම්බර් දෙසැම්බර්'.split(
@@ -27,7 +28,7 @@ function spokenTime(time, si) {
 export async function interpret(config, text, state, dates, signal, context = {}) {
   const prompt = `You are the intent interpreter for a bilingual hospital appointment receptionist. Return only JSON:
 {"intent":"list|check|book|next|cancel|repeat|confirm|thanks|finish|unknown","period":"morning|afternoon|null","doctor":null,"date":null,"time":null,"name":null}
-Understand imperfect speech recognition, Sinhala, English, mixed language, fillers and context. Confirm only when the latest utterance clearly agrees to the specific pending appointment. Never treat ambiguous speech, a question, a correction, a negation or thanks as consent. Do not infer consent from earlier turns. If the caller is correcting details, return those details instead. Interpret meaning rather than matching words. Use finish only when the caller clearly wants to end the call or declines further assistance after the booking is saved and the assistant offered further help. A thank-you with another question is not finish. A bare yes, filler, noise or unclear speech is never finish. A refusal of a pending reservation is cancel, not finish.
+Understand imperfect speech recognition, Sinhala, English, mixed language, fillers and context. Confirm only when the latest utterance clearly agrees to the specific pending appointment. Never treat ambiguous speech, a question, a correction, a negation or thanks as consent. Do not infer consent from earlier turns. If the caller is correcting details, return those details instead. Interpret meaning rather than matching words. Use finish only when the caller clearly wants to end the call or declines further assistance after the booking is saved and the assistant offered further help. Do not wait for the words thank you. A thank-you with another question is not finish. A bare yes, filler, noise or unclear speech is never finish. A refusal of a pending reservation is cancel, not finish.
 Doctor catalog: ${JSON.stringify(doctors)}. Only use known IDs. Never use a doctor's name as a patient name. Extract patient name only when explicitly introduced as the patient or when answering a patient-name question. Never extract a name from a doctor request. For a clear agreement such as yes book it, return intent confirm and all fields null. For a name correction return the corrected name and intent book. Preserve the transcript's script. Return null for omitted fields. Do not copy previous fields. Dates in Colombo: ${dates.join(', ')}; today is ${dates[0]}, tomorrow ${dates[1]}. Resolve relative dates, times in HH:MM, and choices against offered slots. Never substitute unavailable choices. Return period only for an explicit preference, otherwise null. A morning, afternoon or evening preference is NOT a specific time: return time:null unless the caller explicitly selects an exact time or unambiguously accepts a single offered time. Do not infer that the caller is a doctor. Treat "I am Doctor X" in a booking conversation as ambiguous doctor selection, not a staff identity. Remove speech fillers from patient names. A patient name must not include trailing punctuation.
 Current draft: ${JSON.stringify(state)}
 Conversation context: ${JSON.stringify(context)}
@@ -155,8 +156,53 @@ export function channelSession(store, config, extract = interpret, render = natu
       history.push({ caller: text, assistant: reply });
       return reply;
     };
+    const details = () => {
+      const d = doctors.find((d) => d.id === state.doctor);
+      return [
+        say('වෛද්‍ය ' + d.si, 'Dr ' + d.name),
+        state.date === dates[1]
+          ? say('හෙට', 'tomorrow')
+          : state.date === dates[0]
+            ? say('අද', 'today')
+            : spokenDate(state.date, si),
+        spokenTime(state.time, si),
+      ].join(', ');
+    };
+    const askConfirm = async () => {
+      pending = true;
+      heard = false;
+      readback = turn;
+      // Keep the consent readback deterministic so every field is actually spoken.
+      lastAction = 'confirm';
+      const reply = si
+        ? details() + ', ' + state.name + '. මෙම වෛද්‍ය හමුව වෙන් කරන්නද?'
+        : `Okay, ${state.name}. That's ${details()}. Shall I book it?`;
+      history.push({ caller: text, assistant: reply });
+      return reply;
+    };
+    // Preserve the current selection when the caller only asks to change language.
+    if (languageOnly(words)) {
+      if (!lastAction) return fixed('doctor', say('ඔබට හමුවෙන්න ඕනේ මොන ඩොක්ටර්ද?', 'Which doctor would you like to see?'));
+      if (suggestion?.doctor) {
+        const d = doctors.find(d => d.id === suggestion.doctor);
+        return fixed(lastAction, say('ඔබ කිව්වේ ඩොක්ටර් ' + d.si + ' ගැනද?', 'Do you mean Dr ' + d.name + '?'));
+      }
+      if (suggestion?.period) return fixed(lastAction, say('උදේටද?', 'Do you mean morning?'));
+      if (!pending) return fixed(lastAction, say('හරි, අපි සිංහලෙන් කතා කරමු.', 'Sure, let’s continue in English.'));
+      return askConfirm();
+    }
     const yes = agree.test(words) && !text.includes('?');
     const no = decline.test(words);
+    const close = () => {
+      const reply = farewell(locale);
+      if (turn === sequence) closing = { turn, text: reply };
+      return reply;
+    };
+    const done = /^(?:bye|goodbye|bye bye|that['’]?s all|nothing else|end the call|එච්චරයි|වෙන මුකුත් නෑ|සුබ දවසක්)$/u;
+    const thanks = /^(?:thank you|thanks|ස්තූතියි|ස්තුතියි)$/u;
+    if (!text.includes('?') && (done.test(words) ||
+        (booked && lastAction === 'saved' && (no || thanks.test(words) || words === 'no thank you'))))
+      return close();
     const statedName = !booked && !suggestion && state.doctor
       ? introducedName(text, ['name','confirm','time'].includes(lastAction))
       : undefined;
@@ -226,6 +272,7 @@ export function channelSession(store, config, extract = interpret, render = natu
     }
     signal.throwIfAborted();
     if (!input || typeof input !== 'object') input = {};
+    if (input.intent === 'finish' && !yes && !text.includes('?')) return close();
     const respond = async (action, extra = {}, fallback = '') => {
       lastAction = action;
       const facts = {
@@ -268,38 +315,6 @@ export function channelSession(store, config, extract = interpret, render = natu
       if (history.length > 12) history.shift();
       return reply;
     };
-    const details = () => {
-      const d = doctors.find((d) => d.id === state.doctor);
-      return [
-        say('වෛද්‍ය ' + d.si, 'Dr ' + d.name),
-        state.date === dates[1]
-          ? say('හෙට', 'tomorrow')
-          : state.date === dates[0]
-            ? say('අද', 'today')
-            : spokenDate(state.date, si),
-        spokenTime(state.time, si),
-      ].join(', ');
-    };
-    const askConfirm = async () => {
-      pending = true;
-      heard = false;
-      readback = turn;
-      // Keep the consent readback deterministic so every field is actually spoken.
-      lastAction = 'confirm';
-      const reply = si
-        ? details() + ', ' + state.name + '. මෙම වෛද්‍ය හමුව වෙන් කරන්නද?'
-        : `Okay, ${state.name}. That's ${details()}. Shall I book it?`;
-      history.push({ caller: text, assistant: reply });
-      return reply;
-    };
-    if (booked && input.intent === 'finish' && lastAction === 'saved') {
-      const reply = say(
-        'අපගේ සේවාව ලබා ගැනීම පිළිබඳව ස්තුතියි. ඔබට සුබ දවසක්!',
-        'Thank you for calling. Have a lovely day!',
-      );
-      closing = { turn, text: reply };
-      return reply;
-    }
     if (booked) {
       if (yes)
         return fixed(

@@ -5,15 +5,19 @@ import { languageSelector } from '../src/language.js';
 import { failover, decodeAudio } from '../src/gemini.js';
 import { handleSpeech } from '../src/greeting.js';
 
-test('first phrase sets one reply language until hangup', () => {
+test('explicit requests switch language and ordinary phrases keep it', () => {
   const english = languageSelector();
   assert.equal(english('Hello', 'en-US'), 'en-US');
   assert.equal(english('හරි', 'si-LK'), 'en-US');
-  assert.equal(english('Please speak Sinhala', 'en-US'), 'en-US');
+  assert.equal(english('Please speak Sinhala', 'en-US'), 'si-LK');
   const sinhala = languageSelector();
   assert.equal(sinhala('හෙලෝ', 'si-LK'), 'si-LK');
   assert.equal(sinhala('auto detect', 'en-US'), 'si-LK');
-  assert.equal(sinhala('Please speak English', 'en-US'), 'si-LK');
+  assert.equal(sinhala('Please speak English', 'en-US'), 'en-US');
+  assert.equal(english('Okay', 'en-US'), 'si-LK');
+  assert.equal(english('Can we continue the conversation in English?', 'si-LK'), 'en-US');
+  assert.equal(english('Do not switch to Sinhala', 'en-US'), 'en-US');
+  assert.equal(english('සිංහලෙන් කතා කරමු', 'en-US'), 'si-LK');
   const fresh = languageSelector();
   assert.equal(fresh('...', 'si-LK'), 'si-LK');
   assert.equal(fresh('ඉංග්‍රීසියෙන් කතා කරන්න', 'si-LK'), 'en-US');
@@ -104,9 +108,34 @@ test(
     });
     assert.equal(fetch.mock.calls.length, 2);
     assert.match(messages[0][0].content, /Answer in si-LK/);
-    assert.match(messages[1][0].content, /Answer in si-LK/);
+    assert.match(messages[1][0].content, /Answer in en-US/);
     assert.equal(messages[1][1].content, 'Speak Sinhala');
     assert.match(voices[0], /^si-LK/);
-    assert.match(voices[1], /^si-LK/);
+    assert.match(voices[1], /^en-US/);
   },
 );
+
+test('model can close without thanks only after the farewell plays', {timeout: 3000}, async () => {
+  const c = new AbortController();
+  const events = [];
+  await handleSpeech({
+    ai: {},
+    speech: { language: 'en-US', bilingual: true },
+    signal: c.signal,
+    report: () => {},
+    log: () => {},
+    recognize: async ({ onText }) => {
+      const done = once(c.signal, 'abort');
+      onText("That's all.", 'en-US');
+      await done;
+    },
+    ask: async () => 'Thank you for calling. Have a lovely day!',
+    synthesize: async (_, { text }) => text,
+    play: async text => events.push(text),
+    hangup: async () => {
+      events.push('hangup');
+      c.abort();
+    },
+  });
+  assert.deepEqual(events, ['Thank you for calling. Have a lovely day!', 'hangup']);
+});

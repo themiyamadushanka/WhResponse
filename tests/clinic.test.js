@@ -58,6 +58,7 @@ test('caller asks date by date, selects time, hears readback and confirms once',
   call.played();
   assert.match(await ask('ඔව්.', 'si-LK'), /සාර්ථකව වෙන් කර ඇත/);
   assert.match(await ask('Yes'), /confirmed/);
+  assert.ok(call.shouldHangup(await ask('No.')));
   assert.equal(store.slot('maya', date, '09:00').booking.source, 'Call');
 });
 test('refusal and simultaneous desk booking prevent phone confirmation', async (t) => {
@@ -326,4 +327,21 @@ test('explicit name correction replaces the first name and needs a fresh readbac
   assert.match(await ask('Patient name is Andrew Garfield.'), /Andrew Garfield.*Shall/);
   assert.match(await ask('Yes'), /Shall/);
   assert.ok(store.slot('kamal',date,'11:00').free);
+});
+
+test('language request preserves a suggested doctor, finish needs no booking or thanks', async t => {
+  const { store } = fixture(t);
+  const call = channelSession(store, {}, () => ({ intent: 'finish' }));
+  const ask = (text, lang) => {
+    call.received();
+    return call.answer(text, lang, signal);
+  };
+  assert.match(await ask('Manila Fernando', 'en-US'), /Nilu/);
+  assert.match(await ask('Continue in Sinhala', 'si-LK'), /නිලූ/);
+  assert.match(await ask('ඔව්', 'si-LK'), /කවදාටද/);
+  const end = await ask('මට තව උදව් ඕන නෑ', 'si-LK');
+  assert.match(end, /සුබ දවසක්/);
+  assert.ok(call.shouldHangup(end));
+  call.received();
+  assert.ok(!call.shouldHangup(end));
 });

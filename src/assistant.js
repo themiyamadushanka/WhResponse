@@ -73,6 +73,12 @@ export async function streamReply(config, messages, signal, onDelta, request = f
   return reply.trim();
 }
 
+export function farewell(language) {
+  return language === 'si-LK'
+    ? 'කතා කළාට ස්තුතියි. ඔබට සුබ දවසක්!'
+    : 'Thank you for calling. Have a lovely day!';
+}
+
 // One conversation per call. Merge fragments arriving during a reply into
 // one follow-up so the microphone never plays two replies at the same time.
 export function conversation({
@@ -92,7 +98,8 @@ export function conversation({
         language +
         '.',
       process.env.AI_INSTRUCTIONS?.trim() || '',
-      'Always use the selected reply language, even if earlier turns used another. Keep this language for the entire call. If asked to change languages, explain that a new call is needed.',
+      'Always use the selected reply language, even if earlier turns used another. Honor a language change immediately while continuing the same conversation.',
+      `When the caller clearly ends the conversation or declines further help, reply exactly: ${farewell(language)} Do not require thanks. Never use this closing for a question, a correction or an ambiguous pause.`,
       'You can answer questions and explain things by voice only. You cannot schedule appointments, transfer calls, look up orders, or perform external actions. Never offer these services.',
       'Respond to what the caller just said. Usually one short sentence is enough. Ask only one question at a time.',
       'Do not repeat the greeting, recite the question, add stock closings or invent business facts. Never claim to have taken actions.',
