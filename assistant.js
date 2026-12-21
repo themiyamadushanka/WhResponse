@@ -54,9 +54,11 @@ export async function streamReply(config,messages,signal,onDelta,request=fetch) 
 
 // One conversation per call. Merge fragments arriving during a reply into
 // one follow-up so the microphone never plays two replies at the same time.
-export function conversation({config,language,signal,speak,emit,log,ask=streamReply}) {
-  const instruction={role:'developer',content:[
+export function conversation({config,language,signal,speak,emit,log,ask=(config,messages,signal,delta)=>streamReply(config,messages,signal,delta)}) {
+  const instruction=language=>({role:'developer',content:[
     'You are an AI phone assistant. The opening greeting has already played. Answer in '+language+'.',
+    'Always use the selected reply language, even if earlier turns used another. If asked to switch languages, confirm briefly in the selected language.',
+    'You can answer questions and explain things by voice only. You cannot schedule appointments, transfer calls, look up orders, or perform external actions. Never offer these services.',
     'Respond to what the caller just said. Usually one short sentence is enough. Ask only one question at a time.',
     'Do not repeat the greeting, recite the question, add stock closings or invent business facts. Never claim to have taken actions.',
     'If the caller corrects or interrupts you, follow their latest thought. If unclear, ask briefly. Plain spoken text only.',
@@ -67,27 +69,29 @@ Caller: හෙලෝ, ඇහෙනවද? Assistant: ඔව්, හොඳට ඇ
 Caller: මට මිල දැනගන්න ඕනෙ. Assistant: මොකේ මිලද දැනගන්න ඕනෙ?
 Caller: මං කිව්වේ හෙට නෙවෙයි, අනිද්දා. Assistant: ආ, අනිද්දා නේද?
 Write amounts and times as spoken words. Use punctuation for natural pauses. Avoid repetitive fillers.` : ''
-  ].join('\n')};
+  ].join('\n')});
   let backlog='',busy=false;
   const history=[];
-  return async function submit(text) {
+  return async function submit(text,locale=language) {
     if (signal.aborted) return;
+    language=locale;
     backlog=(backlog+' '+text).trim().slice(-4000);
     if (busy) return;
     busy=true;
     try {
       while (backlog && !signal.aborted) {
+        const replyLanguage=language;
         const user={role:'user',content:backlog};
         backlog='';
         try {
           emit('start','');
-          const answer=await ask(config,[instruction,...history,user],signal,delta=>{
+          const answer=await ask(config,[instruction(replyLanguage),...history,user],signal,delta=>{
             if (!signal.aborted) emit('delta',delta);
-          });
+          },replyLanguage);
           signal.throwIfAborted();
           log('[AI]',answer);
           emit('reply',answer);
-          const interrupted=await speak(answer);
+          const interrupted=await speak(answer,replyLanguage);
           if (interrupted===true) {
             history.push(user,{role:'assistant',content:'[Interrupted before I finished speaking]'});
           } else history.push(user,{role:'assistant',content:answer});

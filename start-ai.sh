@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -eu
 source ./read-key.sh
+if [[ ${1:-} == --setup-gemini ]]; then
+  echo "One short Gemini test request will use quota and may incur charges."
+  read_key GEMINI_API_KEY Gemini
+  export GEMINI_API_KEY
+  exec node setup-gemini.js
+fi
+if [[ ${USE_GEMINI:-} == 1 && -z ${GEMINI_API_KEY:-} && ! -f "$HOME/.config/whresponse/gemini.json" ]]; then
+  read_key GEMINI_API_KEY Gemini
+  export GEMINI_API_KEY
+fi
 export LOAD_SAVED_AI=0
 if [[ ${1:-} == --setup-ai ]]; then
   echo 'This checks Azure OpenAI with a short billable test and saves valid settings locally.'

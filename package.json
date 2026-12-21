@@ -5,6 +5,8 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
+    "gemini": "USE_GEMINI=1 BILINGUAL=1 bash start-ai.sh",
+    "setup-gemini": "bash start-ai.sh --setup-gemini",
     "start": "node run.js",
     "greet": "bash start-greeting.sh",
     "ai": "bash start-ai.sh",

@@ -1,6 +1,33 @@
 # WhResponse v0.0.1
 Experimental WhatsApp Web call transcription. Optional Azure spoken greeting and caller transcription. Use consenting test callers; audio goes to Azure Speech. Live greeting and recognition require testing with your Azure account.
 
+## Bilingual Gemini calls with Azure fallback
+
+Use a dedicated test account with consenting callers. Run `npm install` after
+updating. Keep your working Azure Speech and Azure OpenAI settings.
+Run `npm run setup-gemini` to validate a Google AI Studio key with a short
+text request and save it in `~/.config/whresponse/gemini.json` (plaintext,
+owner-only). To replace the key, repeat setup. Alternatively set GEMINI_API_KEY
+for the process. Start with `npm run gemini`. Use `npm run ai` to return to
+the original Azure mode or `BILINGUAL=1 npm run ai` for bilingual Azure only.
+
+The existing Azure greeting plays before the caller speaks. Azure Speech
+continuously identifies si-LK or en-US between phrases. Short or mixed
+phrases can be misidentified. An explicit request such as “Speak English”,
+“Please switch to Sinhala” or “සිංහලෙන් කතා කරන්න” pins the reply language
+for this call. Request another language to switch, or say “auto detect”
+to resume matching the caller. Language and memory reset after hangup.
+
+Gemini receives final caller text and recent turns. Gemini TTS receives the
+reply. Avoid sensitive content, especially on the Google free tier. Azure
+handles recognition, and can also receive text for fallback. Quotas and
+charges apply. Defaults are GEMINI_MODEL=gemini-3.5-flash-lite,
+GEMINI_TTS_MODEL=gemini-3.8-flash-lite-tts and GEMINI_VOICE=Kore.
+The dashboard shows live recognition and completed Gemini replies.
+A Gemini error or timeout (3 seconds for text, 4 seconds for voice) sends
+that stage to Azure, then skips that Gemini stage for 60 seconds within the
+call. These limits exclude Azure processing time. No extra ports are needed.
+
 ## Live AI calls on a VPS
 
 Run `npm install` after updating. Stop the previous instance, then run

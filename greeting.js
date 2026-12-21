@@ -1,4 +1,6 @@
-import {conversation} from './assistant.js';
+import {languageSelector} from './language.js';
+import {geminiText,geminiVoice,failover} from './gemini.js';
+import {conversation,streamReply} from './assistant.js';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {keepListening} from './lifecycle.js';
@@ -57,12 +59,13 @@ export async function synthesizeGreeting({key,region}, {voice,text,signal,rate=0
   return audio;
 }
 
-export function playGreeting(pcm,signal) {
+export function playGreeting(audio,signal) {
+  const {pcm,rate}=Buffer.isBuffer(audio)?{pcm:audio,rate:16000}:audio;
   signal.throwIfAborted();
   return new Promise((resolve,reject)=>{
     const player = spawn('pacat', ['--playback','--device=wa_mic','--raw',
-      '--format=s16le','--rate=16000','--channels=1','--latency-msec=80'],
-      {signal,stdio:['pipe','ignore','inherit'],timeout:5000+Math.ceil(pcm.length/32)});
+      '--format=s16le','--rate='+rate,'--channels=1','--latency-msec=80'],
+      {signal,stdio:['pipe','ignore','inherit'],timeout:5000+Math.ceil(pcm.length*500/rate)});
     player.once('error',reject);
     player.stdin.on('error',reject);
     player.once('close',code=>code===0 ? resolve() : reject(Error('Greeting playback failed')));
@@ -80,20 +83,39 @@ export async function handleSpeech({speech,greeting,signal,report,
   }
   if (signal.aborted) return;
   report('Connected, listening for speech');
+  const selectLanguage=languageSelector(speech?.language);
+  const route=failover(log);
+  const azureAsk=ask||streamReply;
   let currentReply;
   function interrupt(text) {
     if (currentReply && text.trim() && process.env.BARGE_IN!=='0') currentReply.abort();
   }
   const submit=ai && conversation({
-    config:ai,language:speech.language,signal,log,emit,ask,
-    speak:async text=>{
-      const voice=process.env.REPLY_VOICE || greetingOptions(speech.language).voice;
-      const rate=Number(process.env.REPLY_RATE ?? (speech.language==='si-LK' ? 4 : 0));
+    config:ai,language:speech.language,signal,log,emit,
+    ask:async (config,messages,signal,delta,language)=>{
+      const azure=()=>azureAsk(config,messages,signal,delta);
+      if (!ai.geminiKey) return azure();
+      return route('text',signal,3000,async attempt=>{
+        const answer=await geminiText(ai.geminiKey,messages,attempt);
+        attempt.throwIfAborted();
+        const sinhala=language==='si-LK';
+        if ((sinhala && !/[\u0d80-\u0dff]/.test(answer)) ||
+            (!sinhala && !/[A-Za-z]/.test(answer))) throw Error('Language mismatch');
+        delta(answer);
+        return answer;
+      },azure);
+    },
+    speak:async (text,language)=>{
+      const configured=process.env.REPLY_VOICE || process.env.GREETING_VOICE;
+      const voice=configured?.startsWith(language+'-') ? configured : greetingOptions(language,{}).voice;
+      const rate=Number(process.env.REPLY_RATE ?? (language==='si-LK' ? 4 : 0));
       const turn=new AbortController();
       currentReply=turn;
       const playback=AbortSignal.any([signal,turn.signal]);
       try {
-        const pcm=await synthesize(speech,{voice,text,signal:playback,rate});
+        const azure=()=>synthesize(speech,{voice,text,signal:playback,rate});
+        const pcm=ai.geminiKey ? await route('voice',playback,4000,
+          attempt=>geminiVoice(ai.geminiKey,text,language,attempt),azure) : await azure();
         playback.throwIfAborted();
         await play(pcm,playback);
         return false;
@@ -110,12 +132,16 @@ export async function handleSpeech({speech,greeting,signal,report,
     signal,
     recognize:signal=>recognize({...speech,signal,
       onPartial:ai ? text=>{if (!signal.aborted) {interrupt(text);emit('partial',text);}} : undefined,
-      onText:text=>{
+      onText:(text,detected)=>{
         if (signal.aborted || !text.trim()) return;
         interrupt(text);
         log('[USER]',text);
         emit('user',text);
-        if (submit) void submit(text);
+        if (submit) {
+          const language=speech.bilingual?selectLanguage(text,detected):speech.language;
+          if (speech.bilingual) log('[Language]',detected||'unknown','→',language);
+          void submit(text,language);
+        }
       }
     }),
     onError:error=>console.error('[STT] Retrying',error.message)

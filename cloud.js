@@ -1,6 +1,6 @@
 import {openAIConfig} from './assistant.js';
 import {liveFeed,livePanel} from './live.js';
-import {speechSettings,aiSettings} from './speech-settings.js';
+import {speechSettings,aiSettings,geminiSettings} from './speech-settings.js';
 import {greetingOptions,synthesizeGreeting} from './greeting.js';
 import {monitorCalls} from "./calls.js";
 import http from 'node:http';
@@ -18,6 +18,10 @@ const ai=process.env.ENABLE_AI==='1'
   ? openAIConfig(process.env.LOAD_SAVED_AI==='1' ? await aiSettings().load() : process.env)
   : undefined;
 delete process.env.AZURE_OPENAI_API_KEY;
+if (ai && process.env.USE_GEMINI==='1') {
+  ai.geminiKey=process.env.GEMINI_API_KEY?.trim() || (await geminiSettings().load()).key;
+}
+delete process.env.GEMINI_API_KEY;
 const speechKey=process.env.AZURE_SPEECH_KEY?.trim();
 delete process.env.AZURE_SPEECH_KEY;
 delete process.env.QR_PASSWORD;
@@ -74,6 +78,7 @@ if(process.env.AUTO_ANSWER==='1'){
     ...(process.env.SPEECH_SETTINGS_MODE==='load'
       ? await speechSettings().load()
       : {key:speechKey,region:process.env.AZURE_SPEECH_REGION}),
+    bilingual:!!ai && process.env.BILINGUAL==='1',
     language:process.env.SPEECH_LANGUAGE||'si-LK'
   } : undefined;
   if(speech&&(!speech.key||!speech.region))throw Error('Azure credentials required for TRANSCRIBE=1');
@@ -93,7 +98,7 @@ if(process.env.AUTO_ANSWER==='1'){
       console.log('[TTS] Speech key and region saved');
     }
   }
-  if (ai) console.log('[AI] Enabled',ai.model);
+  if (ai) console.log('[AI] Enabled',ai.geminiKey?'Gemini with Azure fallback':'Azure',ai.model,speech?.bilingual?'si-LK + en-US':'');
   await monitorCalls(client.page,{selectors,speech,greeting,report,ai,emit});
 }
 }catch(e){status=started?'Call setup failed, check logs':'Browser startup failed, check logs';console.error('[STARTUP]',e);}

@@ -1,11 +1,18 @@
 import {spawn} from 'node:child_process';
-export async function transcribe({key,region,language='si-LK',source='wa_out.monitor',signal,onText,onPartial}){
+export async function transcribe({key,region,language='si-LK',source='wa_out.monitor',signal,onText,onPartial,bilingual=false}){
  if(!key||!region)throw Error('Azure credentials required');
  if(signal.aborted)return;
  const sdk=await import('microsoft-cognitiveservices-speech-sdk');
- const config=sdk.SpeechConfig.fromSubscription(key,region);config.speechRecognitionLanguage=language;
+ const config=sdk.SpeechConfig.fromSubscription(key,region);
+ if(!bilingual) config.speechRecognitionLanguage=language;
  const stream=sdk.AudioInputStream.createPushStream(sdk.AudioStreamFormat.getWaveFormatPCM(16000,16,1));
- const recognizer=new sdk.SpeechRecognizer(config,sdk.AudioConfig.fromStreamInput(stream));
+ const input=sdk.AudioConfig.fromStreamInput(stream);
+ let recognizer;
+ if (bilingual) {
+   const detect=sdk.AutoDetectSourceLanguageConfig.fromLanguages(['si-LK','en-US']);
+   detect.mode=sdk.LanguageIdMode.Continuous;
+   recognizer=sdk.SpeechRecognizer.FromConfig(config,detect,input);
+ } else recognizer=new sdk.SpeechRecognizer(config,input);
  const p=spawn('parec',['--raw','--rate=16000','--channels=1','--format=s16le','--device='+source]);
  let stop;
  try{await new Promise((resolve,reject)=>{
@@ -15,7 +22,7 @@ export async function transcribe({key,region,language='si-LK',source='wa_out.mon
  if(onPartial) recognizer.recognizing=(_,e)=>{
    if(!signal.aborted && e.result.text) onPartial(e.result.text);
  };
- recognizer.recognized=(_,e)=>{if(e.result.reason===sdk.ResultReason.RecognizedSpeech&&e.result.text)onText(e.result.text);};
+ recognizer.recognized=(_,e)=>{if(e.result.reason===sdk.ResultReason.RecognizedSpeech&&e.result.text)onText(e.result.text,bilingual ? sdk.AutoDetectSourceLanguageResult.fromResult(e.result).language : language);};
  recognizer.canceled=(_,e)=>{if(e.reason===sdk.CancellationReason.Error)reject(Error(e.errorDetails));else resolve();};
  recognizer.sessionStopped=resolve;
  if(signal.aborted)resolve();else recognizer.startContinuousRecognitionAsync(()=>{},reject);

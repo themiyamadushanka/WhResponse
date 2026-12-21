@@ -32,7 +32,7 @@ function privateSettings(home,name,fields) {
           return Object.fromEntries(fields.map(field=>[field,data[field]]));
         }
       } catch {}
-      throw Error('Cannot read '+name+' settings. Run '+(name==='speech'?'npm run greet -- --save-key':'npm run setup-ai'));
+      throw Error('Cannot read '+name+' settings. Run '+(name==='speech'?'npm run greet -- --save-key':name==='gemini'?'npm run setup-gemini':'npm run setup-ai'));
     }
   };
 }
@@ -43,4 +43,8 @@ export function speechSettings(home=homedir()) {
 
 export function aiSettings(home=homedir()) {
   return privateSettings(home,'openai',['AZURE_OPENAI_ENDPOINT','AZURE_OPENAI_DEPLOYMENT','AZURE_OPENAI_API_KEY']);
+}
+
+export function geminiSettings(home=homedir()) {
+  return privateSettings(home,'gemini',['key']);
 }

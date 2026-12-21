@@ -46,7 +46,7 @@ test('PulseAudio routes greeting only into the virtual microphone',
     }
     const mic=capture('wa_input');
     const caller=capture('wa_out.monitor');
-    await delay(400);
+    for (let n=0;n<40 && (!mic().length || !caller().length);n++) await delay(100);
     const tone=Buffer.alloc(32000);
     for(let i=0;i<16000;i++) tone.writeInt16LE(Math.round(8000*Math.sin(i*0.2)),2*i);
     await playGreeting(tone,new AbortController().signal);
