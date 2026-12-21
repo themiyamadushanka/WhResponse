@@ -1,0 +1,25 @@
+name: WhResponse low-memory checks
+on:
+  push:
+    branches: [low-memory-1gb]
+permissions:
+  contents: read
+concurrency:
+  group: low-memory-tests
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          export TEST_CHROMIUM="$(node -p "require('playwright').chromium.executablePath()")"
+          npm test
