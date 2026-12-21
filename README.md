@@ -21,3 +21,23 @@ export SPEECH_LANGUAGE=si-LK
 bash setup-audio.sh npm start
 ```
 Use en-US for English. Final recognized phrases print as `[USER] ...`. Recognition retries on errors and never clicks hangup. Call end is inferred from three consecutive missing hangup-control checks. Ctrl+C shuts down the application. No automatic language switching or transcript files. Browser profile and credentials must remain private. Tests are simulated lifecycle tests, not live WhatsApp tests.
+
+## Cloud auto-answer
+
+Set a private QR_PASSWORD and keep port 10000 private. Run
+`AUTO_ANSWER=1 node cloud.js` and link WhatsApp if needed. Without this flag
+the server stays in inspection mode. The monitor answers any matching caller.
+Use a dedicated test account with consenting callers. The virtual mic is silent.
+
+The default English UI matcher looks for a voice or audio call label,
+Decline or Reject, and one Accept or Answer button in the same prompt.
+It confirms connection via a visible end-call control. Hidden controls can
+cause early call-end detection. Check /inspect while ringing if detection
+fails. If needed, provide CALL_SELECTORS as a JSON string with verified CSS
+selectors for incoming, answer and hangup. These replace the default checks.
+WhatsApp Web calling availability varies. Waiting means the monitor is polling,
+and does not confirm login or call support.
+
+To send audio to Azure and log transcripts, also set TRANSCRIBE=1,
+AZURE_SPEECH_KEY and AZURE_SPEECH_REGION. SPEECH_LANGUAGE defaults to si-LK.
+Run simulated browser tests with `TEST_CHROMIUM=/usr/bin/chromium npm test`.
