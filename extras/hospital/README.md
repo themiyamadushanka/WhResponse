@@ -61,3 +61,11 @@ Use `journalctl --user -u whresponse -f` to see provider and timing logs.
 - [index.js](index.js) supplies the bilingual welcome and dashboard link.
 
 Try “Neeru Fernando”, “Yeah”, “From tomorrow”, then “I prefer Mori”. Confirming the doctor or morning preference only narrows the search. To save a reservation, choose an exact time, give a name and confirm the readback.
+
+## Ask about available days
+
+Try “ඩොක්ටර් මායා ඉන්න දවස් මොනවද?” The assistant checks the next
+14 days in Colombo and offers up to three days with free slots. Say
+“වෙන දවස් තියෙනවද?” for later dates, or choose a weekday, “හෙට” or
+“දෙවෙනි එක”. Times are checked again when you choose a date.
+Choosing a day does not make a reservation.

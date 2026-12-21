@@ -267,6 +267,8 @@ export async function handleSpeech({
         );
       },
       speak: async (text, language) => {
+        // The caller may have answered while the previous intent was being parsed.
+        if (replyTurn !== callerTurn && clinic?.superseded()) return true;
         lastSpoken = text;
         lastLocale = language;
         return speakReply(text, language);

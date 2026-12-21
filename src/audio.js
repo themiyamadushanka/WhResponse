@@ -53,6 +53,8 @@ export async function transcribe({
           if (!signal.aborted && e.result.text) onPartial(e.result.text);
         };
       recognizer.recognized = (_, e) => {
+        if (!signal.aborted && e.result.reason === sdk.ResultReason.NoMatch)
+          console.log('[STT] No recognizable speech');
         if (e.result.reason === sdk.ResultReason.RecognizedSpeech && e.result.text)
           onText(
             e.result.text,

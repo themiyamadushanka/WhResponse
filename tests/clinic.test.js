@@ -419,3 +419,74 @@ test('only reusable schedule prompts can enter the Sinhala voice pool', async t 
   call.played();
   assert.equal(await ask('ඔව්'),false);
 });
+
+test('Sinhala day inquiries skip full dates and follow the offered ordinal, refreshing times', async t => {
+  const {store} = fixture(t);
+  const call = channelSession(store, {}, () => { throw Error('unexpected model call'); });
+  const ask = words => call.answer(words, 'si-LK', signal);
+  for (const time of ['09:00','11:00','14:00','15:00','16:00'])
+    assert.ok(store.reserve({...request, time}));
+  const answer = await ask('ඩොක්ටර් මායා ඉන්න දවස් මොනවද?');
+  assert.match(answer, /මායා සිල්වා.*අද සිකුරාදා.*අනිද්දා ඉරිදා.*සඳුදා/);
+  assert.doesNotMatch(answer, /හෙට|කවදාටද/);
+  assert.ok(call.reusable(answer));
+  assert.ok(store.reserve({...request,date:store.dates()[2]}));
+  const times = await ask('දෙවෙනි එක');
+  assert.match(times, /ජනවාරි තුන.*මායා.*උදේ එකොළහ/);
+  assert.doesNotMatch(times, /උදේ නවය/);
+});
+
+test('Maya stays selected across Sinhala follow-ups, mixed speech and more days', async t => {
+  const {store} = fixture(t);
+  const call = channelSession(store, {}, () => ({intent:'unknown'}));
+  const ask = words => call.answer(words,'si-LK',signal);
+  assert.match(await ask('Doctor Maya මොන දවස්වලද ඉන්නේ?'), /මායා.*හෙට/);
+  assert.match(await ask('වෙන දවස් තියෙනවද?'), /ජනවාරි හතර.*ජනවාරි පහ/);
+  assert.match(await ask('සඳුදා'), /ජනවාරි හතර.*මායා.*උදේ/);
+  assert.match(await ask('කවද්ද ඉන්නේ'), /මායා.*හෙට/);
+  assert.match(await ask('හෙට හොඳයි'), /හෙට.*මායා.*උදේ/);
+});
+
+test('a date prompt can recover from unclear speech or hidden intent without looping', async t => {
+  const {store} = fixture(t);
+  const call = channelSession(store, {}, () => ({intent:'unknown'}));
+  const ask = words => call.answer(words,'si-LK',signal);
+  assert.match(await ask('මායා'), /කවදාටද/);
+  assert.match(await ask('හරි බලමු'), /මායා.*අද.*හෙට/);
+  assert.match(await ask('මොකක්'), /පැහැදිලිව/);
+  assert.match(await ask('හෙට'), /හෙට.*මායා.*උදේ/);
+  const other = channelSession(store, {}, () => ({intent:'days', doctor:'kamal'}));
+  assert.match(await other.answer('ලබාගත හැකි දින කියන්න','si-LK',signal), /කමල්.*අද.*හෙට/);
+});
+
+test('asking about days during confirmation never gives consent', async t => {
+  const {store} = fixture(t);
+  const call = channelSession(store, {}, () => ({...request}));
+  await call.answer('book for Nimal','en-US',signal);
+  call.playing(); call.played();
+  assert.match(await call.answer('ඩොක්ටර් මායා කවදා එනවද?', 'si-LK', signal), /මායා.*අද.*හෙට/);
+  assert.equal(call.confirming(), false);
+  assert.ok(store.slot('maya',date,'09:00').free);
+});
+
+test('the caller can finish a Sinhala day question before the previous prompt plays', {timeout:3000}, async t => {
+  const {handleSpeech} = await import('../src/greeting.js');
+  const {store} = fixture(t);
+  const c = new AbortController();
+  const replies = [];
+  await handleSpeech({
+    ai:{clinic:store}, speech:{language:'si-LK', bilingual:true},
+    signal:c.signal, log:()=>{}, report:()=>{},
+    recognize:async ({onText,phrases}) => {
+      const done = once(c.signal,'abort');
+      assert.ok(phrases.includes('ඩොක්ටර් මායා'));
+      onText('ඩොක්ටර් මායා', 'si-LK');
+      onText('මොන දවස්වලද ඉන්නේ?', 'si-LK');
+      await done;
+    },
+    synthesize:async (_, {text}) => text,
+    play:async text => { replies.push(text); c.abort(); },
+  });
+  assert.equal(replies.length,1);
+  assert.match(replies[0], /මායා.*අද.*හෙට/);
+});

@@ -1,3 +1,4 @@
+import { availableDays, dayHints, dayLabel, dayQuestion, selectedDay } from './days.js';
 import { languageOnly, languageAcknowledgement } from '../../src/language.js';
 import { doctors, hours, validName } from './schedule.js';
 import { farewell, streamReply } from '../../src/assistant.js';
@@ -27,8 +28,9 @@ function spokenTime(time, si) {
 }
 export async function interpret(config, text, state, dates, signal, context = {}) {
   const prompt = `You are the intent interpreter for a bilingual hospital appointment receptionist. Return only JSON:
-{"intent":"list|check|book|next|cancel|repeat|confirm|thanks|finish|unknown","period":"morning|afternoon|null","doctor":null,"date":null,"time":null,"name":null}
+{"intent":"list|days|check|book|next|cancel|repeat|confirm|thanks|finish|unknown","period":"morning|afternoon|null","doctor":null,"date":null,"time":null,"name":null}
 Understand imperfect speech recognition, Sinhala, English, mixed language, fillers and context. Confirm only when the latest utterance clearly agrees to the specific pending appointment. Never treat ambiguous speech, a question, a correction, a negation or thanks as consent. Do not infer consent from earlier turns. If the caller is correcting details, return those details instead. Interpret meaning rather than matching words. Use finish only when the caller clearly wants to end the call or declines further assistance after the booking is saved and the assistant offered further help. Do not wait for the words thank you. A thank-you with another question is not finish. A bare yes, filler, noise or unclear speech is never finish. A refusal of a pending reservation is cancel, not finish.
+Use days when asked which dates a doctor is available (e.g. ඩොක්ටර් මායා එන්නේ කවද්ද). Use the current doctor if clearly implied. Return date:null when asking for options. If choosing an offered day, resolve ordinals against offeredDays. Use check for a specific date.
 Doctor catalog: ${JSON.stringify(doctors)}. Only use known IDs. Never use a doctor's name as a patient name. Extract patient name only when explicitly introduced as the patient or when answering a patient-name question. Never extract a name from a doctor request. For a clear agreement such as yes book it, return intent confirm and all fields null. For a name correction return the corrected name and intent book. Preserve the transcript's script. Return null for omitted fields. Do not copy previous fields. Dates in Colombo: ${dates.join(', ')}; today is ${dates[0]}, tomorrow ${dates[1]}. Resolve relative dates, times in HH:MM, and choices against offered slots. Never substitute unavailable choices. Return period only for an explicit preference, otherwise null. A morning, afternoon or evening preference is NOT a specific time: return time:null unless the caller explicitly selects an exact time or unambiguously accepts a single offered time. Do not infer that the caller is a doctor. Treat "I am Doctor X" in a booking conversation as ambiguous doctor selection, not a staff identity. Remove speech fillers from patient names. A patient name must not include trailing punctuation.
 Current draft: ${JSON.stringify(state)}
 Conversation context: ${JSON.stringify(context)}
@@ -59,6 +61,7 @@ Recent conversation: ${JSON.stringify(history)}`;
   );
 }
 export const clinicPhrases = [
+  ...dayHints,
   ...doctors.flatMap((d) => [d.name, d.si, d.field, d.specialty]),
   'morning',
   'afternoon',
@@ -127,6 +130,7 @@ export function channelSession(store, config, extract = interpret, render = natu
     lastAction = '',
     history = [];
   let closing, shareable;
+  let offeredDays = [];
   function nextPhrases() {
     if (lastAction === 'doctor') return doctors.map(d => 'ඩොක්ටර් ' + d.si + ' හමුවෙන්න කවදාටද ඕනේ?');
     if (lastAction === 'time') return [commonQuestions[1]];
@@ -158,7 +162,7 @@ export function channelSession(store, config, extract = interpret, render = natu
       si = locale === 'si-LK',
       say = (a, b) => (si ? a : b);
     const dates = store.dates();
-    const context = { pending, heard, booked: !!booked, lastAction, history: history.slice(-8) };
+    const context = { pending, heard, booked: !!booked, lastAction, offeredDays, history: history.slice(-8) };
     const words = text
       .toLowerCase()
       .replace(/[.,!?]+/g, ' ')
@@ -174,6 +178,26 @@ export function channelSession(store, config, extract = interpret, render = natu
       history.push({ caller: text, assistant: reply });
       return reply;
     };
+    function listDays(id, after) {
+      const doctor = doctors.find(d => d.id === id);
+      if (!doctor) return fixed('doctor', say('මොන ඩොක්ටර්ගේ දවස්ද බලන්න ඕනේ?', 'Which doctor should I check?'));
+      const options = availableDays(store, id, dates, after);
+      if (!options.length && after) return fixed('days', say(
+        'ඊට පස්සේ තවත් දවස් නැහැ. කලින් කියපු දවසක් තෝරන්න පුළුවන්ද?',
+        'There are no later openings. Which earlier day works for you?'));
+      // A new availability search cannot confirm an earlier appointment.
+      pending = heard = false;
+      suggestion = undefined;
+      state = { doctor: id, name: state.name };
+      offeredDays = options;
+      if (!options.length) return fixed('no_slots', say(
+        'ඩොක්ටර් ' + doctor.si + ' හමුවෙන්න ඉදිරි දවස් දාහතරේ ඉඩ නැහැ. වෙන ඩොක්ටර් කෙනෙක් බලන්නද?',
+        'Dr ' + doctor.name + ' has no openings in the next fourteen days. Shall I check another doctor?'));
+      const labels = options.map(date => dayLabel(date, dates, si, spokenDate)).join(', ');
+      return fixed('days', say(
+        'ඩොක්ටර් ' + doctor.si + ' හමුවෙන්න ඉඩ තියෙන්නේ ' + labels + '. ඔබට පහසු මොන දවසද?',
+        'Dr ' + doctor.name + ' has openings on ' + labels + '. Which day works for you?'));
+    }
     const details = () => {
       const d = doctors.find((d) => d.id === state.doctor);
       return [
@@ -232,6 +256,17 @@ export function channelSession(store, config, extract = interpret, render = natu
         /^(?:hello|hi|hey|can you hear me|are you there|හලෝ|හෙලෝ|මාව ඇහෙනවද|ඇහෙනවද)$/u.test(words))
       return fixed('name', say('ඔව්, මට ඇහෙනවා. නම හෙමින් කියන්න පුළුවන්ද?',
         'Yes, I can hear you. Could you say the name slowly?'));
+    let chosen;
+    if (!booked) {
+      if (lastAction === 'days' && offeredDays.length) {
+        if (/^(?:වෙන දවස්|තව දවස්|ඊළඟ දවස්|වෙන දවස් තියෙනවද|more days|other days|next days)$/u.test(words))
+          return listDays(state.doctor, offeredDays.at(-1));
+        chosen = selectedDay(words, offeredDays);
+      }
+      const id = dayQuestion(words, state.doctor);
+      if (id) return listDays(id);
+      if (state.doctor && !pending && /^(?:අද|අදට|today)$/u.test(words)) chosen = dates[0];
+    }
     // Only join isolated letters while collecting the patient name.
     const spelled = lastAction === 'name' && /^(?:[a-z][ .,-]+){2,24}[a-z][.]?$/i.test(text.trim())
       ? words[0].toUpperCase() + words.replace(/[^a-z]/g, '').slice(1)
@@ -239,7 +274,7 @@ export function channelSession(store, config, extract = interpret, render = natu
     const statedName = !booked && !suggestion && state.doctor
       ? spelled || introducedName(text, ['name','confirm','time'].includes(lastAction))
       : undefined;
-    let input = statedName ? { name: statedName } : undefined;
+    let input = chosen ? { date: chosen } : statedName ? { name: statedName } : undefined;
     const accepts = yes || (!text.includes('?') && acceptsSuggestion(words));
     if (!lastAction && opening.test(words)) {
       return fixed('doctor', say('ඔබට හමුවෙන්න ඕනේ මොන ඩොක්ටර්ද?', 'Which doctor would you like to see?'));
@@ -291,7 +326,7 @@ export function channelSession(store, config, extract = interpret, render = natu
         )
       )
         input = { period: /morning|උද/u.test(words) ? 'morning' : 'afternoon' };
-      if (state.doctor && /^(from tomorrow|tomorrow|හෙට|හෙටට)$/u.test(words))
+      if (state.doctor && /^(from tomorrow|tomorrow|හෙට|හෙටට|හෙට හොඳයි|හෙටට බලන්න)$/u.test(words))
         input = { date: dates[1] };
     } else if (pending && (yes || no)) input = { intent: yes ? 'confirm' : 'cancel' };
     if (suggestion && /^(?:what|sorry|pardon|repeat|say again|again|ආයෙත්|මොකක්ද)$/u.test(words))
@@ -363,6 +398,15 @@ export function channelSession(store, config, extract = interpret, render = natu
       lastAction = 'saved';
       return reply;
     }
+    if (lastAction === 'days' && input.intent === 'repeat') return fixed('days',history.at(-1).assistant);
+    if (input.intent === 'days') return listDays(input.doctor || state.doctor);
+    if (si && lastAction === 'date' && state.doctor && !input.date && !input.time &&
+        !input.period && !input.name && !input.doctor && ['unknown','check','repeat'].includes(input.intent))
+      return listDays(state.doctor);
+    if (lastAction === 'days' && !input.date && !input.doctor && input.intent === 'unknown')
+      return fixed('days', say('දවස පැහැදිලිව ඇහුණේ නැහැ. දවසේ නම හෝ අංකය කියන්න පුළුවන්ද?',
+        'I missed the day. Could you say the weekday or its position in the list?'));
+    if (input.date || input.doctor) offeredDays = [];
     const changed = !!(
       (input.doctor && input.doctor !== state.doctor) ||
       (input.date && input.date !== state.date) ||
@@ -514,5 +558,5 @@ export function channelSession(store, config, extract = interpret, render = natu
     }
     return askConfirm();
   }
-  return { reusable: text => shareable === text, nextPhrases, answer, playing, played, stopped, confirming, received, shouldHangup };
+  return { superseded: () => ['doctor','date','days','time','name'].includes(lastAction), reusable: text => shareable === text, nextPhrases, answer, playing, played, stopped, confirming, received, shouldHangup };
 }
