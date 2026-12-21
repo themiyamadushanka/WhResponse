@@ -1,6 +1,11 @@
 // Remote Sinhala synthesis; no local model or additional dependencies.
 let token;
-export function configureSinhalaTts(value) { token = value?.trim(); }
+let blockedUntil = 0;
+const cache = new Map();
+let cacheBytes = 0;
+const CACHE_LIMIT = 4 * 1024 * 1024;
+const CACHE_TTL = 5 * 60 * 1000;
+export function configureSinhalaTts(value) { token = value?.trim(); cache.clear(); cacheBytes = 0; blockedUntil = 0; }
 export function hasSinhalaTts() { return Boolean(token); }
 export async function remoteSinhalaTts(text, signal, request = fetch) {
   if (!token) throw Error('Sinhala TTS token not configured');
@@ -14,6 +19,18 @@ export async function remoteSinhalaTts(text, signal, request = fetch) {
     }
     const chunk = remaining.slice(0, end);
     remaining = remaining.slice(end).trimStart();
+    signal?.throwIfAborted();
+    const cached = cache.get(chunk);
+    if (cached) {
+      cache.delete(chunk);
+      if (cached.expires > Date.now()) {
+        cache.set(chunk, cached);
+        parts.push(cached.pcm);
+        continue;
+      }
+      cacheBytes -= cached.pcm.length;
+    }
+    if (Date.now() < blockedUntil) throw Error('Remote Sinhala TTS rate-limit cooldown');
     const timeout = AbortSignal.timeout(65000);
     const response = await request('https://whresponse-gemini-tts.onrender.com/tts', {
       method: 'POST', redirect: 'error',
@@ -22,6 +39,11 @@ export async function remoteSinhalaTts(text, signal, request = fetch) {
       body: JSON.stringify({ text: chunk }),
     });
     if (!response.ok) {
+      if (response.status === 429) {
+        const retry = response.headers.get('retry-after');
+        const seconds = retry && /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry || '') - Date.now();
+        blockedUntil = Date.now() + Math.max(1000, Number.isFinite(seconds) ? seconds : 60000);
+      }
       await response.body?.cancel();
       throw Error('Remote Sinhala TTS HTTP ' + response.status);
     }
@@ -56,6 +78,18 @@ export async function remoteSinhalaTts(text, signal, request = fetch) {
       const pos=i*1.5, j=Math.floor(pos), f=pos-j;
       const a=wav.readInt16LE(44+j*2), b=wav.readInt16LE(44+Math.min(j+1,n-1)*2);
       pcm.writeInt16LE(Math.round(a+(b-a)*f),i*2);
+    }
+    signal?.throwIfAborted();
+    if (pcm.length <= CACHE_LIMIT) {
+      const prior = cache.get(chunk);
+      if (prior) { cacheBytes -= prior.pcm.length; cache.delete(chunk); }
+      while (cache.size && (cacheBytes + pcm.length > CACHE_LIMIT || cache.size >= 32)) {
+        const key = cache.keys().next().value;
+        cacheBytes -= cache.get(key).pcm.length;
+        cache.delete(key);
+      }
+      cache.set(chunk, {pcm, expires: Date.now() + CACHE_TTL});
+      cacheBytes += pcm.length;
     }
     parts.push(pcm);
   }
