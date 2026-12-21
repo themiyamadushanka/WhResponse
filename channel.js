@@ -23,6 +23,8 @@ Current context: ${JSON.stringify(state)}`;
   try {return JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g,''))||{};} catch{return {};}
 }
 const yes=/^(?:(?:yes|yeah|yep)(?: please| confirm(?: it)?| book it| go ahead(?: and book it)?)?(?: please)?|confirm(?: it)?|(?:please )?book it(?: please)?|ඔව්(?: හරි| බුක් කරන්න| වෙන් කරන්න)?|හරි|වෙන් කරන්න|තහවුරු කරන්න)$/iu;
+// Accept only explicit affirmative phrases, including observed STT variants.
+const sinhalaYes=/^(?:(?:උක් )?ඔව්(?: (?:හරි|තහවුරු කරනවා|තහවුරු කරන්න|වෙන් කරන්න))?|(?:උක් )?ඔහු තහවුරු කරනවා|තහවුරු කරනවා|වෙන් කරගන්න|බුක් කරන්න)$/u;
 export function channelSession(store,config,extract=interpret){
   let state={},pending=false,heard=false,booked,sequence=0,readback;
   function received(){sequence++;}
@@ -46,9 +48,9 @@ export function channelSession(store,config,extract=interpret){
     if(booked)return done();
     const confirm=()=>{
       pending=true;heard=false;readback=turn;
-      return details()+say('. මෙම වෛද්‍ය හමුව වෙන් කිරීම තහවුරු කරනවාද? කරුණාකර ඔව් හෝ නැහැ යනුවෙන් පිළිතුරු දෙන්න.','. Shall I book this? Please say yes or no.');
+      return details()+say('. මෙම වෛද්‍ය හමුව වෙන් කිරීම තහවුරු කරනවාද? කරුණාකර ඔව් හෝ නැහැ කියන්න.','. Shall I book this? Please say yes or no.');
     };
-    if(pending && yes.test(clean)){
+    if(pending && (yes.test(clean)||sinhalaYes.test(clean))){
       if(!heard)return confirm();
       signal.throwIfAborted();
       pending=heard=false;
