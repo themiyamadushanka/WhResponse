@@ -43,6 +43,8 @@ if (ai && process.env.USE_GEMINI === '1') {
   ai.geminiKey = process.env.GEMINI_API_KEY?.trim() || (await geminiSettings().load()).key;
 }
 delete process.env.GEMINI_API_KEY;
+if (hospital && process.env.CLINIC_INTERPRETER === 'gemini')
+  ai.intentToken = process.env.TTS_BEARER_TOKEN?.trim();
 configureSinhalaTts(process.env.TTS_BEARER_TOKEN);
 delete process.env.TTS_BEARER_TOKEN;
 const speechKey = process.env.AZURE_SPEECH_KEY?.trim();

@@ -69,3 +69,17 @@ Try “ඩොක්ටර් මායා ඉන්න දවස් මොනව
 “වෙන දවස් තියෙනවද?” for later dates, or choose a weekday, “හෙට” or
 “දෙවෙනි එක”. Times are checked again when you choose a date.
 Choosing a day does not make a reservation.
+
+## How callers are understood
+
+Every final caller turn goes to the model with this call’s history, selected
+doctor, dates and times offered, pending booking and confirmation status.
+The model selects an action. Schedule checks, consent and reservation writes
+stay on the VPS. The speaker uses consistent wording for common replies.
+
+Azure OpenAI is the default interpreter. For synthetic demo calls only,
+`CLINIC_INTERPRETER=gemini` uses the Render service with `TTS_BEARER_TOKEN`.
+This sends the entire conversation, including any names and appointment
+details, to Render and Google for each turn. The intent endpoint does not
+cache this data. If the service fails or takes over 1.8 seconds the same
+turn goes to Azure OpenAI. This setting is independent of Gemini speech.
