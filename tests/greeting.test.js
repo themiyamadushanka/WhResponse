@@ -19,6 +19,7 @@ test('one Sinhala greeting precedes final caller text, ignoring late results', a
     greeting: Buffer.from([1, 2]),
     signal: controller.signal,
     settleMs: 0,
+    ringStart: performance.now(),
     report: () => {},
     log: (...args) => events.push(args),
     play: async () => events.push('greeting'),
@@ -28,6 +29,9 @@ test('one Sinhala greeting precedes final caller text, ignoring late results', a
       onText('late');
     },
   });
+  const [label, elapsed] = events.shift();
+  assert.equal(label, '[TIMING] detected-to-playback-request-ms');
+  assert.ok(elapsed >= 0);
   assert.deepEqual(events, ['greeting', ['[USER]', 'හෙලෝ']]);
 });
 

@@ -90,7 +90,7 @@ export function playGreeting(audio, signal) {
         '--format=s16le',
         '--rate=' + rate,
         '--channels=1',
-        '--latency-msec=80',
+        '--latency-msec=180',
       ],
       {
         signal,
@@ -119,12 +119,14 @@ export async function handleSpeech({
   synthesize = synthesizeGreeting,
   play = playGreeting,
   recognize = transcribe,
-  settleMs = 800,
+  settleMs = 400,
+  ringStart,
   log = console.log,
 }) {
   if (greeting) {
     report('Connected, playing greeting');
     await delay(settleMs, undefined, { signal });
+    if (ringStart != null) log('[TIMING] detected-to-playback-request-ms', Math.round(performance.now() - ringStart));
     await play(greeting, signal);
   }
   if (signal.aborted) return;
@@ -226,6 +228,7 @@ export async function handleSpeech({
     currentReply = turn;
     const playback = AbortSignal.any([signal, turn.signal]);
     try {
+      const synthesisStart = performance.now();
       const azure = () => synthesize(speech, { voice, text, signal: playback, rate });
       const pcm = ai.geminiKey
         ? await route(
@@ -237,6 +240,7 @@ export async function handleSpeech({
           )
         : await azure();
       playback.throwIfAborted();
+      log('[TIMING] synthesis-ms', Math.round(performance.now() - synthesisStart));
       clinic?.playing();
       await play(pcm, playback);
       clinic?.played();

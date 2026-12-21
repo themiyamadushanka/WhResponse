@@ -124,6 +124,7 @@ Write amounts and times as spoken words. Use punctuation for natural pauses. Avo
         const user = { role: 'user', content: backlog };
         backlog = '';
         try {
+          const started = performance.now();
           emit('start', '');
           const answer = await ask(
             config,
@@ -135,6 +136,7 @@ Write amounts and times as spoken words. Use punctuation for natural pauses. Avo
             replyLanguage,
           );
           signal.throwIfAborted();
+          log('[TIMING] answer-generation-ms', Math.round(performance.now() - started));
           log('[AI]', answer);
           emit('reply', answer);
           const interrupted = await speak(answer, replyLanguage);

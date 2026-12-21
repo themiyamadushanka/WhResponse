@@ -87,6 +87,11 @@ const server = http
           res.end('Browser starting');
           return;
         }
+        // A connected call already confirms linkage. Avoid Chromium work during audio.
+        if (status.startsWith('Connected')) {
+          res.writeHead(204);
+          return res.end();
+        }
         if (!qrPending && Date.now() - qrAt > 3000)
           qrPending = (async () => {
             const result = await client.page.evaluate(() => {

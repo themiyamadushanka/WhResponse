@@ -44,17 +44,20 @@ export async function monitorCalls(
     console.log('[MIC]', await page.evaluate(checkMicrophone));
   }
   let attempted = false;
+  let detectedAt;
   page.on('popup', () => console.log('[CHECK] Browser popup opened'));
   report(waiting);
   while (!page.isClosed()) {
-    await delay(interval);
+    await delay(Math.min(interval, detectedAt && !attempted ? 100 : 350));
     if (page.isClosed()) break;
     try {
       if (!(await incoming.count())) {
+        detectedAt = undefined;
         attempted = false;
         report(waiting);
         continue;
       }
+      detectedAt ??= performance.now();
       if (attempted || (await activeCall())) continue;
       if ((await answer.count()) !== 1) {
         report('Incoming call detected, waiting for a unique answer button');
@@ -102,6 +105,7 @@ export async function monitorCalls(
         }
         if (!ringing) gone = true;
         if (gone && ringing) {
+          detectedAt = performance.now();
           attempted = false;
           break;
         }
@@ -109,14 +113,18 @@ export async function monitorCalls(
           report('Answer unconfirmed, no visible hangup control');
           break;
         }
-        await delay(interval);
+        await delay(Math.min(interval, 120));
       }
       if (!attempted || page.isClosed() || !(await activeCall())) continue;
+      console.log('[TIMING] detected-to-active-ms', Math.round(performance.now() - detectedAt));
+      const ringStart = detectedAt;
+      detectedAt = undefined;
       if (!speech) report('Connected, transcription off');
       const controller = new AbortController();
       const listening =
         speech &&
         handleSpeech({
+          ringStart,
           speech,
           greeting,
           ai,
