@@ -247,7 +247,7 @@ export async function handleSpeech({
       clinic?.played();
       const ending = () => replyTurn === callerTurn &&
         (clinic ? clinic.shouldHangup(text) : text.trim() === farewell(language));
-      if (hangup && ending() && process.env.AUTO_HANGUP !== '0') {
+      if (hangup && ending() && (ai?.autoHangup ?? (process.env.AUTO_HANGUP !== '0'))) {
         await delay(500, undefined, { signal: playback });
         if (ending()) {
           lastSpoken = undefined;

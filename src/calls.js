@@ -27,7 +27,7 @@ function controls(page, selectors) {
 
 export async function monitorCalls(
   page,
-  { selectors, report, speech, greeting, ai, emit, interval = 500 },
+  { selectors, report, speech, greeting, ai, emit, ask, onRing, onActive, interval = 500 },
 ) {
   const { incoming, answer, end } = controls(page, selectors);
   const waiting = 'Waiting for incoming voice calls';
@@ -44,7 +44,7 @@ export async function monitorCalls(
     console.log('[MIC]', await page.evaluate(checkMicrophone));
   }
   let attempted = false;
-  let detectedAt;
+  let detectedAt, ring;
   page.on('popup', () => console.log('[CHECK] Browser popup opened'));
   report(waiting);
   while (!page.isClosed()) {
@@ -52,6 +52,7 @@ export async function monitorCalls(
     if (page.isClosed()) break;
     try {
       if (!(await incoming.count())) {
+        ring = undefined;
         detectedAt = undefined;
         attempted = false;
         report(waiting);
@@ -63,6 +64,16 @@ export async function monitorCalls(
         report('Incoming call detected, waiting for a unique answer button');
         continue;
       }
+      if (onRing && !ring) {
+        const token = { accepted: false };
+        ring = token;
+        onRing(() => {
+          if (ring !== token || page.isClosed()) throw Error('Call is no longer ringing');
+          token.accepted = true;
+        });
+      }
+      if (onRing && !ring.accepted) continue;
+      ring = undefined;
       report('Answering incoming call');
       await page.bringToFront();
       const target = await answer.evaluate(
@@ -121,10 +132,12 @@ export async function monitorCalls(
       detectedAt = undefined;
       if (!speech) report('Connected, transcription off');
       const controller = new AbortController();
+      onActive?.(controller.signal);
       const listening =
         speech &&
         handleSpeech({
           ringStart,
+          ask,
           speech,
           greeting,
           ai,

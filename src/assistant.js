@@ -98,7 +98,7 @@ export function conversation({
       'You are an AI phone assistant. The opening greeting has already played. Answer in ' +
         language +
         '.',
-      process.env.AI_INSTRUCTIONS?.trim() || '',
+      (config?.instructions ?? process.env.AI_INSTRUCTIONS)?.trim() || '',
       'Always use the selected reply language, even if earlier turns used another. Honor a language change immediately while continuing the same conversation.',
       `When the caller clearly ends the conversation or declines further help, reply exactly: ${farewell(language)} Do not require thanks. Never use this closing for a question, a correction or an ambiguous pause.`,
       'You can answer questions and explain things by voice only. You cannot schedule appointments, transfer calls, look up orders, or perform external actions. Never offer these services.',

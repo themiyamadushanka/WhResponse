@@ -7,7 +7,8 @@ export class WhatsAppVoice extends EventEmitter {
   async connect() {
     const { chromium } = await import('playwright');
     this.context = await chromium.launchPersistentContext(this.options.profile || './profile', {
-      headless: false,
+      headless: this.options.headless ?? false,
+      env: this.options.env,
       viewport: { width: 900, height: 700 },
       args: [
         '--use-fake-ui-for-media-stream',

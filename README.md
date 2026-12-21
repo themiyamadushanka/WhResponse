@@ -1,5 +1,7 @@
 # WhResponse 1.0.2
 
+**Developer preview** · [Install the SDK and choose terminal, web or custom QR login](docs/sdk.md).
+
 WhResponse answers WhatsApp Web voice calls on a Linux host. It can play a greeting, transcribe callers with Azure Speech and speak AI replies in Sinhala or English. Hospital booking is an [optional demo](extras/hospital/README.md).
 
 Use a dedicated test account and consenting callers. WhatsApp Web calling must be available to your account and browser. Keep the dashboard private. Call transcripts may appear in logs and provider requests.

@@ -3,7 +3,7 @@
   "version": "1.0.2",
   "private": true,
   "type": "module",
-  "main": "src/whatsapp.js",
+  "main": "./sdk/index.js",
   "scripts": {
     "hospital": "node scripts/launch.js hospital",
     "gemini": "node scripts/launch.js gemini",
@@ -17,15 +17,42 @@
     "cloud": "node cloud.js",
     "manual": "node src/run.js",
     "main": "node scripts/launch.js main",
-    "hosted": "node scripts/launch.js hosted"
+    "hosted": "node scripts/launch.js hosted",
+    "typecheck": "tsc --noEmit --types node --target es2022 --module nodenext sdk/index.d.ts"
   },
   "dependencies": {
-    "ws": "^8.18.3",
+    "@types/node": "^22.20.8",
+    "jsqr": "^1.4.0",
+    "microsoft-cognitiveservices-speech-sdk": "^1.42.0",
     "playwright": "^1.51.0",
-    "microsoft-cognitiveservices-speech-sdk": "^1.42.0"
+    "pngjs": "^7.0.0",
+    "qrcode-terminal": "^0.12.0",
+    "ws": "^8.18.3"
   },
   "description": "WhatsApp voice assistant with bilingual speech and optional demo booking",
   "engines": {
     "node": ">=20.12"
-  }
+  },
+  "devDependencies": {
+    "qrcode": "^1.5.4",
+    "typescript": "^5.9.3"
+  },
+  "types": "./sdk/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./sdk/index.d.ts",
+      "import": "./sdk/index.js"
+    }
+  },
+  "bin": {
+    "whresponse": "./sdk/cli.js"
+  },
+  "files": [
+    "sdk",
+    "src",
+    "scripts/setup-audio.sh",
+    "extras/hospital",
+    "examples",
+    "docs/sdk.md"
+  ]
 }
