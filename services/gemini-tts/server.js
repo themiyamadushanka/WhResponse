@@ -4,6 +4,22 @@ import { timingSafeEqual } from 'node:crypto';
 const { GEMINI_API_KEY, TTS_BEARER_TOKEN, PORT = '10000',
   GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts' } = process.env;
 
+const cache = new Map();
+let cacheBytes = 0;
+let blockedUntil = 0;
+const maxCache = 8 * 1024 * 1024;
+const ttl = 5 * 60 * 1000;
+function remember(key, audio) {
+  if (audio.length > maxCache) return;
+  if (cache.has(key)) { cacheBytes -= cache.get(key).audio.length; cache.delete(key); }
+  while (cache.size && (cacheBytes + audio.length > maxCache || cache.size >= 64)) {
+    const oldest = cache.keys().next().value;
+    cacheBytes -= cache.get(oldest).audio.length;
+    cache.delete(oldest);
+  }
+  cache.set(key, { audio, expires: Date.now() + ttl });
+  cacheBytes += audio.length;
+}
 function json(res, status, error) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ error }));
@@ -65,6 +81,21 @@ const server = createServer(async (req, res) => {
   } catch {
     return json(res, 400, 'invalid_json');
   }
+  text = text.trim();
+  const cached = cache.get(text);
+  if (cached) {
+    cache.delete(text);
+    if (cached.expires > Date.now()) {
+      cache.set(text, cached);
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'X-TTS-Cache': 'HIT', 'Server-Timing': 'cache;dur=0' });
+      return res.end(cached.audio);
+    }
+    cacheBytes -= cached.audio.length;
+  }
+  if (Date.now() < blockedUntil) {
+    res.setHeader('Retry-After', String(Math.ceil((blockedUntil - Date.now()) / 1000)));
+    return json(res, 429, 'gemini_rate_limited');
+  }
   const cancel = new AbortController();
   res.once('close', () => cancel.abort());
   const start = performance.now();
@@ -93,6 +124,11 @@ const server = createServer(async (req, res) => {
       if (retryAfter) res.setHeader('Retry-After', retryAfter);
       else if (typeof delay === 'string' && /^\d+(?:\.\d+)?s$/.test(delay))
         res.setHeader('Retry-After', String(Math.ceil(parseFloat(delay))));
+      const retry = res.getHeader('Retry-After');
+      const ms = retry && /^\d+$/.test(String(retry)) ? Number(retry) * 1000 : Date.parse(String(retry || '')) - Date.now();
+      blockedUntil = Math.max(blockedUntil, Date.now() + Math.max(1000, Number.isFinite(ms) ? ms : 60000));
+      res.setHeader('Retry-After', String(Math.ceil((blockedUntil - Date.now()) / 1000)));
+      console.warn('[TTS] Gemini rate limited; cooldown seconds', res.getHeader('Retry-After'));
       return json(res, 429, 'gemini_rate_limited');
     }
     if (!upstream.ok) {
@@ -111,11 +147,15 @@ const server = createServer(async (req, res) => {
     }
     const pcm = Buffer.from(audio.data, 'base64');
     if (!pcm.length || pcm.length % 2) return json(res, 502, 'gemini_audio_invalid');
+    const output = wav(pcm);
+    remember(text, output);
+    console.log('[TTS] Gemini synthesis ms', Math.round(performance.now() - start));
     res.writeHead(200, {
+      'X-TTS-Cache': 'MISS',
       'Content-Type': 'audio/wav',
       'Server-Timing': 'gemini;dur=' + Math.round(performance.now() - start),
     });
-    res.end(wav(pcm));
+    res.end(output);
   } catch (error) {
     if (!cancel.signal.aborted) {
       console.warn('[TTS] Request failed', error.name);
