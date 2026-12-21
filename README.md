@@ -1,6 +1,36 @@
 # WhResponse v0.0.1
 Experimental WhatsApp Web call transcription. Optional Azure spoken greeting and caller transcription. Use consenting test callers; audio goes to Azure Speech. Live greeting and recognition require testing with your Azure account.
 
+## Live AI calls on a VPS
+
+Run `npm install` after updating. Stop the previous instance, then run
+`npm run ai`. This enables automatic answering, the greeting, speech recognition
+and spoken replies for all matching voice calls. Use consenting callers who
+know the AI will process their speech. Keep the dashboard behind SSH or HTTPS
+and use a fresh private password. Rotate any previously shared password.
+
+The launcher prompts for the Azure OpenAI resource endpoint
+(e.g. `https://RESOURCE.openai.azure.com`) and a hidden Azure OpenAI key.
+It also accepts AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY.
+The default deployment name is gpt-5-mini. Override AZURE_OPENAI_DEPLOYMENT
+if needed. The model must support streaming Chat Completions with minimal
+reasoning effort. Azure OpenAI credentials are separate from Azure Speech.
+The existing saved Speech key is reused. The OpenAI key is not saved by the launcher.
+
+Azure Speech streams caller audio for recognition. The authenticated dashboard
+uses a read-only WebSocket at /live on the existing port. It shows partial
+recognition and reply text as it arrives and clears both on hangup. Only
+final caller phrases and up to six previous exchanges from the current call
+go to Azure OpenAI via the v1 HTTPS streaming API. No Realtime deployment is
+required. After the model finishes, Azure Speech synthesizes the complete
+reply in the greeting voice. Phrases during a reply are queued together for
+the next turn. Speech does not interrupt playback. Terminal logs contain
+both [USER] and [AI] text. Keep them private. Both services may charge for usage.
+
+Use `npm run greet` to return to transcription only after the greeting.
+OpenAI credentials are exercised on the first recognized phrase. On HTTP 401
+check the OpenAI key and endpoint. On HTTP 404 check the deployment name.
+
 ## Answer, greet and transcribe in Codespaces
 
 After installing the dependencies below, stop any previous cloud.js process

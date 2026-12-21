@@ -1,3 +1,4 @@
+import {conversation} from './assistant.js';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {keepListening} from './lifecycle.js';
@@ -13,9 +14,9 @@ export function greetingOptions(language, env=process.env) {
   };
 }
 
-// Use the regional REST endpoint for the one startup request so the VPS
+// Use the regional REST endpoint for greetings and replies so the VPS
 // can report an actionable HTTP status without printing credentials.
-export async function synthesizeGreeting({key,region}, {voice,text}, request=fetch) {
+export async function synthesizeGreeting({key,region}, {voice,text,signal}, request=fetch) {
   if (!/^[a-z0-9]+$/.test(region)) throw Error('Use a region code such as eastasia');
   const locale = voice.match(/^([a-z]{2,3}-[A-Z]{2})-[a-zA-Z0-9:-]+$/)?.[1];
   if (!locale) throw Error('Invalid GREETING_VOICE name');
@@ -27,10 +28,11 @@ export async function synthesizeGreeting({key,region}, {voice,text}, request=fet
     403:'Check resource access, key authentication and network restrictions',
     429:'Speech rate limit or capacity reached. Retry later'
   };
+  const timeout=AbortSignal.timeout(20000);
   let response;
   try {
     response = await request(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
-      method:'POST', redirect:'error', signal:AbortSignal.timeout(20000), body,
+      method:'POST', redirect:'error', signal:signal ? AbortSignal.any([signal,timeout]) : timeout, body,
       headers:{
         'Ocp-Apim-Subscription-Key':key.trim(),
         'Content-Type':'application/ssml+xml',
@@ -67,6 +69,7 @@ export function playGreeting(pcm,signal) {
 }
 
 export async function handleSpeech({speech,greeting,signal,report,
+  ai,emit=()=>{},ask,synthesize=synthesizeGreeting,
   play=playGreeting,recognize=transcribe,settleMs=800,log=console.log}) {
   if (greeting) {
     report('Connected, playing greeting');
@@ -75,11 +78,26 @@ export async function handleSpeech({speech,greeting,signal,report,
   }
   if (signal.aborted) return;
   report('Connected, listening for speech');
+  const submit=ai && conversation({
+    config:ai,language:speech.language,signal,log,emit,ask,
+    speak:async text=>{
+      const {voice}=greetingOptions(speech.language);
+      const pcm=await synthesize(speech,{voice,text,signal});
+      signal.throwIfAborted();
+      await play(pcm,signal);
+    }
+  });
   await keepListening({
     signal,
-    recognize:signal=>recognize({...speech,signal,onText:text=>{
-      if (!signal.aborted) log('[USER]',text);
-    }}),
+    recognize:signal=>recognize({...speech,signal,
+      onPartial:ai ? text=>{if (!signal.aborted) emit('partial',text);} : undefined,
+      onText:text=>{
+        if (signal.aborted || !text.trim()) return;
+        log('[USER]',text);
+        emit('user',text);
+        if (submit) void submit(text);
+      }
+    }),
     onError:error=>console.error('[STT] Retrying',error.message)
   });
 }

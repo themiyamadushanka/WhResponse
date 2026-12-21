@@ -1,5 +1,5 @@
 import {spawn} from 'node:child_process';
-export async function transcribe({key,region,language='si-LK',source='wa_out.monitor',signal,onText}){
+export async function transcribe({key,region,language='si-LK',source='wa_out.monitor',signal,onText,onPartial}){
  if(!key||!region)throw Error('Azure credentials required');
  if(signal.aborted)return;
  const sdk=await import('microsoft-cognitiveservices-speech-sdk');
@@ -12,6 +12,9 @@ export async function transcribe({key,region,language='si-LK',source='wa_out.mon
  stop=()=>resolve();signal.addEventListener('abort',stop,{once:true});
  p.on('error',reject);p.on('exit',code=>{if(!signal.aborted)reject(Error('Audio capture exited: '+code));});
  p.stdout.on('data',b=>stream.write(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)));
+ if(onPartial) recognizer.recognizing=(_,e)=>{
+   if(!signal.aborted && e.result.text) onPartial(e.result.text);
+ };
  recognizer.recognized=(_,e)=>{if(e.result.reason===sdk.ResultReason.RecognizedSpeech&&e.result.text)onText(e.result.text);};
  recognizer.canceled=(_,e)=>{if(e.reason===sdk.CancellationReason.Error)reject(Error(e.errorDetails));else resolve();};
  recognizer.sessionStopped=resolve;

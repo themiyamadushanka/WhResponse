@@ -21,7 +21,7 @@ function controls(page, selectors) {
   return {incoming, answer, end:button(/^(hang ?up( call)?|end (voice |audio )?call|leave call)$/i)};
 }
 
-export async function monitorCalls(page, {selectors, report, speech, greeting, interval=500}) {
+export async function monitorCalls(page, {selectors, report, speech, greeting, ai, emit, interval=500}) {
   const {incoming, answer, end} = controls(page, selectors);
   const waiting = 'Waiting for incoming voice calls';
   // WhatsApp can move the active call into a separate browser window.
@@ -104,7 +104,7 @@ export async function monitorCalls(page, {selectors, report, speech, greeting, i
       if (!speech) report('Connected, transcription off');
       const controller = new AbortController();
       const listening = speech && handleSpeech({
-        speech,greeting,signal:controller.signal,report
+        speech,greeting,ai,emit,signal:controller.signal,report
       }).catch(error=>{
         if (!controller.signal.aborted) {
           console.error('[SPEECH]',error.message);
@@ -119,6 +119,7 @@ export async function monitorCalls(page, {selectors, report, speech, greeting, i
         }
       } finally {
         controller.abort();
+        emit?.("end");
         await listening;
       }
       report('Call ended');

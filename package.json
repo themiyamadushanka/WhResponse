@@ -7,10 +7,12 @@
   "scripts": {
     "start": "node run.js",
     "greet": "bash start-greeting.sh",
+    "ai": "bash start-ai.sh",
     "probe": "node probe.js",
     "test": "node --test"
   },
   "dependencies": {
+    "ws": "^8.18.3",
     "playwright": "^1.51.0",
     "microsoft-cognitiveservices-speech-sdk": "^1.42.0"
   }

@@ -1,3 +1,5 @@
+import {openAIConfig} from './assistant.js';
+import {liveFeed,livePanel} from './live.js';
 import {speechSettings} from './speech-settings.js';
 import {greetingOptions,synthesizeGreeting} from './greeting.js';
 import {monitorCalls} from "./calls.js";
@@ -12,11 +14,13 @@ import WhatsAppVoice from './index.js';
 const client=new WhatsAppVoice();let status='waiting for configuration',started=false,qrCache=null,qrAt=0,qrPending=null;
 const password=process.env.QR_PASSWORD;
 // Keep credentials out of the browser, display and audio child processes.
+const ai=process.env.ENABLE_AI==='1' ? openAIConfig(process.env) : undefined;
+delete process.env.AZURE_OPENAI_API_KEY;
 const speechKey=process.env.AZURE_SPEECH_KEY?.trim();
 delete process.env.AZURE_SPEECH_KEY;
 delete process.env.QR_PASSWORD;
 function auth(req){const a=Buffer.from(req.headers.authorization||'');const b=Buffer.from('Basic '+Buffer.from('admin:'+password).toString('base64'));return !!password&&a.length===b.length&&timingSafeEqual(a,b);}
-http.createServer(async(req,res)=>{
+const server=http.createServer(async(req,res)=>{
 res.setHeader('Cache-Control','no-store');
 if(req.url==='/healthz'){res.end('ok');return;}
 if(!password){res.statusCode=503;res.end('Set QR_PASSWORD in Render environment first');return;}
@@ -37,11 +41,12 @@ if(qrPending)await qrPending;
 if(!qrCache){res.statusCode=404;res.end('QR not visible');return;}
 res.setHeader('Content-Type','image/png');res.end(qrCache);return;}
 if(req.url==='/inspect'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(await client.inspect()));return;}
-res.setHeader('Content-Type','text/html; charset=utf-8');res.end(`<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><title>WhResponse</title><body style="font:16px system-ui;text-align:center;padding:24px"><h1>WhResponse</h1><p id="status">Connecting…</p><img id="qr" hidden alt="WhatsApp QR" style="width:280px;max-width:100%;image-rendering:pixelated;padding:12px;background:white"><p id="hint">Waiting for QR code…</p><p>WhatsApp → Linked devices → Link a device</p><a href="/inspect">Inspect browser</a><script>
+res.setHeader('Content-Type','text/html; charset=utf-8');res.end(`<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><title>WhResponse</title><body style="font:16px system-ui;text-align:center;padding:24px"><h1>WhResponse</h1><p id="status">Connecting…</p><img id="qr" hidden alt="WhatsApp QR" style="width:280px;max-width:100%;image-rendering:pixelated;padding:12px;background:white"><p id="hint">Waiting for QR code…</p><p>WhatsApp → Linked devices → Link a device</p><a href="/inspect">Inspect browser</a>${ai?livePanel:""}<script>
 async function refresh(){let next=5000;try{const s=await fetch('/status',{cache:'no-store'});if(!s.ok)throw Error('Server reconnecting');document.getElementById('status').textContent=(await s.json()).status;const r=await fetch('/qr.png?t='+Date.now(),{cache:'no-store'});const img=document.getElementById('qr');if(r.ok){const old=img.src;img.src=URL.createObjectURL(await r.blob());img.hidden=false;if(old.startsWith('blob:'))URL.revokeObjectURL(old);document.getElementById('hint').textContent='Scan the QR code';}else{img.hidden=true;document.getElementById('hint').textContent='Waiting for QR or already linked…';}}catch(e){document.getElementById('qr').hidden=true;document.getElementById('hint').textContent='Reconnecting to server…';}finally{setTimeout(refresh,next);}}refresh();
 </script></body></html>`);
 }catch{res.statusCode=503;res.end('Browser not ready');}
 }).listen(Number(process.env.PORT||10000),'0.0.0.0',()=>{console.log('[HTTP] Listening on '+(process.env.PORT||10000));void startBrowser();});
+const emit=ai ? liveFeed(server,auth) : undefined;
 async function startBrowser(){
 if(!password){console.log('[PROBE] Set QR_PASSWORD to enable browser');return;}
 try{
@@ -86,7 +91,8 @@ if(process.env.AUTO_ANSWER==='1'){
       console.log('[TTS] Speech key and region saved');
     }
   }
-  await monitorCalls(client.page,{selectors,speech,greeting,report});
+  if (ai) console.log('[AI] Enabled',ai.model);
+  await monitorCalls(client.page,{selectors,speech,greeting,report,ai,emit});
 }
 }catch(e){status=started?'Call setup failed, check logs':'Browser startup failed, check logs';console.error('[STARTUP]',e);}
 }
