@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
-import {handleSpeech,playGreeting,greetingOptions} from './greeting.js';
+import {handleSpeech,playGreeting,greetingOptions,synthesizeGreeting} from './greeting.js';
 
 test('one Sinhala greeting precedes final caller text, ignoring late results',async()=>{
   const options=greetingOptions('si-LK',{});
@@ -60,3 +60,24 @@ test('PulseAudio routes greeting only into the virtual microphone',
     assert.ok(peak(mic())>1000);
     assert.ok(peak(caller())<100);
   });
+
+test('greeting uses East Asia raw PCM and escapes SSML',async()=>{
+  const options=greetingOptions('si-LK',{GREETING_TEXT:'A & <B>'});
+  const pcm=Buffer.from([1,2,3,4]);
+  let sent;
+  const audio=await synthesizeGreeting({key:'test',region:'eastasia'},options,async(url,init)=>{
+    sent={url,...init};
+    return new Response(pcm,{headers:{'Content-Type':'audio/raw'}});
+  });
+  assert.equal(sent.url,'https://eastasia.tts.speech.microsoft.com/cognitiveservices/v1');
+  assert.equal(sent.headers['X-Microsoft-OutputFormat'],'raw-16khz-16bit-mono-pcm');
+  assert.match(sent.body,/si-LK-ThiliniNeural/);
+  assert.match(sent.body,/A &amp; &lt;B&gt;/);
+  assert.deepEqual(audio,pcm);
+});
+
+test('Azure startup errors show status without disclosing keys or response text',async()=>{
+  await assert.rejects(synthesizeGreeting({key:'private-key',region:'eastasia'},
+    greetingOptions('si-LK',{}),async()=>new Response('private-body',{status:401})),
+    error=>error.message.includes('HTTP 401') && !error.message.includes('private'));
+});

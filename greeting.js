@@ -13,29 +13,44 @@ export function greetingOptions(language, env=process.env) {
   };
 }
 
-// Synthesize once before accepting calls. Keep raw PCM only in memory.
-export async function synthesizeGreeting({key,region}, {voice,text}) {
-  const sdk = await import('microsoft-cognitiveservices-speech-sdk');
-  const config = sdk.SpeechConfig.fromSubscription(key,region);
-  config.speechSynthesisVoiceName = voice;
-  config.speechSynthesisOutputFormat = sdk.SpeechSynthesisOutputFormat.Raw16Khz16BitMonoPcm;
-  const synth = new sdk.SpeechSynthesizer(config,null);
-  let timeout;
+// Use the regional REST endpoint for the one startup request so the VPS
+// can report an actionable HTTP status without printing credentials.
+export async function synthesizeGreeting({key,region}, {voice,text}, request=fetch) {
+  if (!/^[a-z0-9]+$/.test(region)) throw Error('Use a region code such as eastasia');
+  const locale = voice.match(/^([a-z]{2,3}-[A-Z]{2})-[a-zA-Z0-9:-]+$/)?.[1];
+  if (!locale) throw Error('Invalid GREETING_VOICE name');
+  const escaped = text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+  const body = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${locale}"><voice name="${voice}">${escaped}</voice></speak>`;
+  const hints = {
+    400:'Check the greeting text and voice for this region',
+    401:'Check that the Speech key and region belong to the same resource',
+    403:'Check resource access, key authentication and network restrictions',
+    429:'Speech rate limit or capacity reached. Retry later'
+  };
+  let response;
   try {
-    return await new Promise((resolve,reject)=>{
-      timeout = setTimeout(()=>reject(Error('Azure greeting timed out')),20000);
-      synth.speakTextAsync(text,result=>{
-        if (result.reason !== sdk.ResultReason.SynthesizingAudioCompleted || !result.audioData?.byteLength) {
-          reject(Error('Azure greeting failed. Check Speech key, region and voice.'));
-          return;
-        }
-        resolve(Buffer.from(result.audioData));
-      },()=>reject(Error('Azure greeting request failed')));
+    response = await request(`https://${region}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+      method:'POST', redirect:'error', signal:AbortSignal.timeout(20000), body,
+      headers:{
+        'Ocp-Apim-Subscription-Key':key.trim(),
+        'Content-Type':'application/ssml+xml',
+        'X-Microsoft-OutputFormat':'raw-16khz-16bit-mono-pcm',
+        'User-Agent':'WhResponse'
+      }
     });
-  } finally {
-    clearTimeout(timeout);
-    synth.close();
+  } catch (error) {
+    if (error.name==='TimeoutError') throw Error('Azure greeting timed out');
+    throw Error('Cannot reach Azure Speech. Check region, DNS and outbound HTTPS');
   }
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw Error(`Azure greeting HTTP ${response.status} (${region}). ${hints[response.status] || 'Check Azure Speech service availability'}`);
+  }
+  const audio = Buffer.from(await response.arrayBuffer());
+  if (!audio.length || audio.length%2 || !/^(audio[/]|application[/]octet-stream)/i.test(response.headers.get('content-type'))) {
+    throw Error('Azure returned invalid greeting audio');
+  }
+  return audio;
 }
 
 export function playGreeting(pcm,signal) {
