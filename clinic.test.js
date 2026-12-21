@@ -44,7 +44,7 @@ test('caller asks date by date, selects time, hears readback and confirms once',
   assert.match(await ask('Yes'),/Shall/);
   assert.ok(store.slot('maya',date,'09:00').free);
   call.played();
-  assert.match(await ask('ඔව්.','si-LK'),/වෙන් කළා/);
+  assert.match(await ask('ඔව්.','si-LK'),/සාර්ථකව වෙන් කර ඇත/);
   assert.match(await ask('Yes'),/confirmed/);
   assert.equal(store.slot('maya',date,'09:00').booking.source,'Call');
 });
@@ -111,8 +111,8 @@ test('phone audio handler reads back a simulated Azure extraction and commits on
       else c.abort();
     }
   });
-  assert.match(replies[0],/මායා.*ජනවාරි.*උදේ නවය.*නිමල්.*වෙන් කරන්නද/);
-  assert.match(replies[1],/වෙන් කළා/);
+  assert.match(replies[0],/මායා.*ජනවාරි.*උදේ නවය.*නිමල්.*තහවුරු කරනවාද/);
+  assert.match(replies[1],/සාර්ථකව වෙන් කර ඇත/);
   assert.equal(store.slot('maya',date,'09:00').booking.name,'නිමල්');
 });
 
