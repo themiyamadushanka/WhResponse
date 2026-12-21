@@ -9,12 +9,12 @@ const cooldowns = keys.map(() => 0);
 let cursor = 0;
 const cache = new Map();
 let cacheBytes = 0;
-const maxCache = 8 * 1024 * 1024;
-const ttl = 5 * 60 * 1000;
+const maxCache = 32 * 1024 * 1024;
+const ttl = 60 * 60 * 1000;
 function remember(key, audio) {
   if (audio.length > maxCache) return;
   if (cache.has(key)) { cacheBytes -= cache.get(key).audio.length; cache.delete(key); }
-  while (cache.size && (cacheBytes + audio.length > maxCache || cache.size >= 64)) {
+  while (cache.size && (cacheBytes + audio.length > maxCache || cache.size >= 256)) {
     const oldest = cache.keys().next().value;
     cacheBytes -= cache.get(oldest).audio.length;
     cache.delete(oldest);
@@ -89,6 +89,7 @@ const server = createServer(async (req, res) => {
     cache.delete(text);
     if (cached.expires > Date.now()) {
       cache.set(text, cached);
+      console.log('[TTS] Cache HIT');
       res.writeHead(200, { 'Content-Type': 'audio/wav', 'X-TTS-Cache': 'HIT', 'Server-Timing': 'cache;dur=0' });
       return res.end(cached.audio);
     }
@@ -172,4 +173,4 @@ const server = createServer(async (req, res) => {
     }
   }
 });
-server.listen(Number(PORT), '0.0.0.0');
+server.listen(Number(PORT), '0.0.0.0', () => console.log('[TTS] Ready; configured key slots', keys.length));
