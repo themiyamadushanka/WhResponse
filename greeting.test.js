@@ -6,7 +6,7 @@ import {handleSpeech,playGreeting,greetingOptions} from './greeting.js';
 
 test('one Sinhala greeting precedes final caller text, ignoring late results',async()=>{
   const options=greetingOptions('si-LK',{});
-  assert.match(options.text,/ආයුබෝවන්/);
+  assert.equal(options.text,'සුබ උදෑසනක්! ඔබට සහාය වන්නේ කෙසේද?');
   assert.match(options.voice,/^si-LK-/);
   const events=[];
   const controller=new AbortController();

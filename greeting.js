@@ -8,7 +8,7 @@ export function greetingOptions(language, env=process.env) {
   return {
     voice: env.GREETING_VOICE || (sinhala ? 'si-LK-ThiliniNeural' : 'en-US-JennyNeural'),
     text: env.GREETING_TEXT || (sinhala
-      ? 'ආයුබෝවන්! ඔබ කියන දේ මෙහි පෙළ ලෙස සටහන් වෙනවා. කරුණාකර දැන් කතා කරන්න.'
+      ? 'සුබ උදෑසනක්! ඔබට සහාය වන්නේ කෙසේද?'
       : 'Hello! Your words will be transcribed. Please speak now.')
   };
 }

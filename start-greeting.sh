@@ -5,9 +5,7 @@ if [[ -z ${QR_PASSWORD:-} ]]; then
   read -rsp 'New private dashboard password: ' QR_PASSWORD
   echo
 fi
-if [[ -z ${AZURE_SPEECH_REGION:-} ]]; then
-  read -rp 'Azure Speech region (for example eastus): ' AZURE_SPEECH_REGION
-fi
+AZURE_SPEECH_REGION=${AZURE_SPEECH_REGION:-eastasia}
 if [[ -z ${AZURE_SPEECH_KEY:-} ]]; then
   read -rsp 'Azure Speech key (hidden): ' AZURE_SPEECH_KEY
   echo

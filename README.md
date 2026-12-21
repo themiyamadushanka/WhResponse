@@ -5,9 +5,9 @@ Experimental WhatsApp Web call transcription. Optional Azure spoken greeting and
 
 After installing the dependencies below, stop any previous cloud.js process
 and run `npm run greet`. This starts the cloud dashboard on port 10000 by
-default. Keep the port private. Use a fresh QR_PASSWORD, AZURE_SPEECH_REGION
+default. Keep the port private. Use a fresh QR_PASSWORD
 and AZURE_SPEECH_KEY via Codespaces secrets or the terminal prompts.
-The region must match the Speech resource. Azure usage may incur charges.
+The launcher defaults to East Asia (eastasia). Set AZURE_SPEECH_REGION to override it. Azure usage may incur charges.
 
 The launcher enables AUTO_ANSWER, CHECK_MIC, TRANSCRIBE and GREET.
 It answers every matching voice call. Use only consenting test callers.
@@ -18,6 +18,7 @@ to Azure and final phrases appear in terminal logs as `[USER] ...`.
 The app does not create transcript files. Keep terminal output private.
 
 Defaults are SPEECH_LANGUAGE=si-LK and GREETING_VOICE=si-LK-ThiliniNeural.
+The default greeting is “සුබ උදෑසනක්! ඔබට සහාය වන්නේ කෙසේද?”
 Set GREETING_TEXT to customize the message. For English, run
 `SPEECH_LANGUAGE=en-US npm run greet`. Restart to change the cached greeting.
 To test routing on an idle isolated audio server, run
