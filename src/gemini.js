@@ -1,3 +1,7 @@
+import { mkdir, readFile, writeFile, rename, unlink } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 const base = 'https://generativelanguage.googleapis.com/v1beta/models/';
 export async function generate(key, model, body, signal, request = fetch) {
   const response = await request(base + encodeURIComponent(model) + ':generateContent', {
@@ -72,7 +76,7 @@ export function decodeAudio(inline) {
   return { pcm, rate };
 }
 
-export async function geminiVoice(key, text, language, signal) {
+async function generateVoice(key, text, language, signal) {
   const style =
     language === 'si-LK'
       ? 'everyday Sri Lankan Sinhala, with a natural local accent'
@@ -107,6 +111,36 @@ export async function geminiVoice(key, text, language, signal) {
     signal,
   );
   return decodeAudio(parts.find((p) => p.inlineData)?.inlineData);
+}
+
+// Persist successful Sinhala speech across VPS restarts. Cache failures never block calls.
+export async function geminiVoice(key, text, language, signal) {
+  if (language !== 'si-LK') return generateVoice(key, text, language, signal);
+  signal?.throwIfAborted();
+  const dir = process.env.TTS_CACHE_DIR || join(homedir(), '.cache', 'whresponse', 'tts');
+  const hash = createHash('sha256').update(JSON.stringify([1, language, text, process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-lite-tts', process.env.GEMINI_VOICE || 'Kore'])).digest('hex');
+  const file = join(dir, hash + '.json');
+  try {
+    const cached = JSON.parse(await readFile(file, 'utf8'));
+    const pcm = Buffer.from(cached.pcm, 'base64');
+    if (Date.now() - cached.created < 30 * 86400000 && pcm.length && !(pcm.length % 2) && [16000,24000,48000].includes(cached.rate)) {
+      signal?.throwIfAborted();
+      return { pcm, rate: cached.rate };
+    }
+  } catch {}
+  signal?.throwIfAborted();
+  const audio = await generateVoice(key, text, language, signal);
+  // Only cache explicitly enabled, non-sensitive shared phrases.
+  const phrases = (process.env.TTS_CACHE_PHRASES || 'ආයුබෝවන්|හරි, පොඩ්ඩක් ඉන්න.').split('|');
+  if (phrases.includes(text)) {
+    const temp = file + '.' + randomUUID();
+    try {
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      await writeFile(temp, JSON.stringify({ created: Date.now(), rate: audio.rate, pcm: audio.pcm.toString('base64') }), { mode: 0o600, flag: 'wx' });
+      await rename(temp, file);
+    } catch { await unlink(temp).catch(() => {}); }
+  }
+  return audio;
 }
 
 // Keep independent cooldowns so a voice outage does not disable text generation.
