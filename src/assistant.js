@@ -92,7 +92,7 @@ export function conversation({
         language +
         '.',
       process.env.AI_INSTRUCTIONS?.trim() || '',
-      'Always use the selected reply language, even if earlier turns used another. If asked to switch languages, confirm briefly in the selected language.',
+      'Always use the selected reply language, even if earlier turns used another. Keep this language for the entire call. If asked to change languages, explain that a new call is needed.',
       'You can answer questions and explain things by voice only. You cannot schedule appointments, transfer calls, look up orders, or perform external actions. Never offer these services.',
       'Respond to what the caller just said. Usually one short sentence is enough. Ask only one question at a time.',
       'Do not repeat the greeting, recite the question, add stock closings or invent business facts. Never claim to have taken actions.',

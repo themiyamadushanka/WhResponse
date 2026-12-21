@@ -1,8 +1,8 @@
-// This closure belongs to exactly one call. Explicit requests override detection.
+// This closure belongs to exactly one call. Only the opening phrase can select the reply language.
 export function languageSelector(initial = 'si-LK') {
-  let pinned,
-    last = initial;
+  let pinned;
   return (text, detected) => {
+    if (pinned) return pinned;
     const t = text
       .toLowerCase()
       .replace(/[.,!?।]/gu, ' ')
@@ -13,12 +13,7 @@ export function languageSelector(initial = 'si-LK') {
         /(?:^| )(english|sinhala|sinhalese|සිංහල(?:ෙන්|ට|ින්)?|ඉංග්‍රීසි(?:යෙන්|යට)?|ඉංග්රිසි(?:යෙන්|යට)?|ඉංග්ලිෂ්|ඉංග්‍රීසිවලින්)(?= |$)/gu,
       ),
     ].at(-1);
-    const auto =
-      /\b(auto[- ]?detect|automatic language|match my language)\b|මම කතා කරන භාෂාවෙන්|ස්වයංක්‍රීයව භාෂාව/u.test(
-        t,
-      );
-    if (auto) pinned = undefined;
-    else if (target) {
+    if (target) {
       const rest = t.replace(target[1], '').trim();
       const request =
         /^(please |in |to )?(english|sinhala|sinhalese)( please)?$/.test(t) ||
@@ -33,9 +28,11 @@ export function languageSelector(initial = 'si-LK') {
         pinned = /^(english|ඉංග්)/u.test(target[1]) ? 'en-US' : 'si-LK';
       }
     }
-    if (detected === 'si-LK' || detected === 'en-US') last = detected;
-    else if (/[\u0d80-\u0dff]/.test(t)) last = 'si-LK';
-    else if (/[a-z]{2}/.test(t)) last = 'en-US';
-    return pinned || last;
+    if (pinned) return pinned;
+    if (!/\p{L}/u.test(t)) return initial;
+    if (detected === 'si-LK' || detected === 'en-US') pinned = detected;
+    else if (/[\u0d80-\u0dff]/.test(t)) pinned = 'si-LK';
+    else if (/[a-z]{2}/.test(t)) pinned = 'en-US';
+    return pinned || initial;
   };
 }

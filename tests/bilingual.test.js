@@ -5,23 +5,20 @@ import { languageSelector } from '../src/language.js';
 import { failover, decodeAudio } from '../src/gemini.js';
 import { handleSpeech } from '../src/greeting.js';
 
-test('language follows each phrase, honors requests across turns and resets per call', () => {
-  const choose = languageSelector();
-  assert.equal(choose('Switch from English to Sinhala', 'en-US'), 'si-LK');
-  choose('auto detect', 'en-US');
-  assert.equal(choose('Hello', 'en-US'), 'en-US');
-  assert.equal(choose('හෙලෝ', 'si-LK'), 'si-LK');
-  assert.equal(choose('සිංහලෙන් කතා කරන්න', 'si-LK'), 'si-LK');
-  assert.equal(choose('What is the price?', 'en-US'), 'si-LK');
-  assert.equal(choose('Can we switch to English?', 'en-US'), 'en-US');
-  assert.equal(choose('හරි', 'si-LK'), 'en-US');
-  assert.equal(choose('Please speak Sinhala', 'en-US'), 'si-LK');
-  assert.equal(choose('ඉංග්‍රීසියෙන් කතා කරන්න', 'si-LK'), 'en-US');
-  assert.equal(choose('auto detect', 'en-US'), 'en-US');
-  assert.equal(choose('හරි', 'si-LK'), 'si-LK');
-  assert.equal(choose('I study Sinhala', 'en-US'), 'en-US');
-  assert.equal(choose('හෙලෝ', 'si-LK'), 'si-LK');
-  assert.equal(languageSelector()('Hello', 'en-US'), 'en-US');
+test('first phrase sets one reply language until hangup', () => {
+  const english = languageSelector();
+  assert.equal(english('Hello', 'en-US'), 'en-US');
+  assert.equal(english('හරි', 'si-LK'), 'en-US');
+  assert.equal(english('Please speak Sinhala', 'en-US'), 'en-US');
+  const sinhala = languageSelector();
+  assert.equal(sinhala('හෙලෝ', 'si-LK'), 'si-LK');
+  assert.equal(sinhala('auto detect', 'en-US'), 'si-LK');
+  assert.equal(sinhala('Please speak English', 'en-US'), 'si-LK');
+  const fresh = languageSelector();
+  assert.equal(fresh('...', 'si-LK'), 'si-LK');
+  assert.equal(fresh('ඉංග්‍රීසියෙන් කතා කරන්න', 'si-LK'), 'en-US');
+  assert.equal(fresh('හරි', 'si-LK'), 'en-US');
+  assert.equal(languageSelector()('Hello', undefined), 'en-US');
 });
 
 test('timeout bypasses primary for this stage only and hangup never calls Azure', async () => {
@@ -107,9 +104,9 @@ test(
     });
     assert.equal(fetch.mock.calls.length, 2);
     assert.match(messages[0][0].content, /Answer in si-LK/);
-    assert.match(messages[1][0].content, /Answer in en-US/);
+    assert.match(messages[1][0].content, /Answer in si-LK/);
     assert.equal(messages[1][1].content, 'Speak Sinhala');
     assert.match(voices[0], /^si-LK/);
-    assert.match(voices[1], /^en-US/);
+    assert.match(voices[1], /^si-LK/);
   },
 );

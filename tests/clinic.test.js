@@ -147,7 +147,7 @@ test(
       synthesize: async (_, { text }) => text,
       play: async (text) => {
         replies.push(text);
-        if (replies.length === 1) setImmediate(() => say('ඔව්', 'si-LK'));
+        if (replies.length === 1) setImmediate(() => say('Yes', 'en-US'));
         else c.abort();
       },
     });
