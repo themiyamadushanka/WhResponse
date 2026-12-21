@@ -24,8 +24,32 @@ dashboard and provider requests may include caller names and speech. This
 demo has no integration with a real hospital or clinical records.
 
 The general assistant's Sinhala instructions are in `src/assistant.js`. Hospital
-mode uses short bilingual responses in `extras/hospital/booking.js`. Set REPLY_RATE=4 before
-starting if the default hospital pace (+9 percent) sounds too fast.
+mode uses short bilingual responses in `extras/hospital/booking.js`. Azure Sinhala greetings and replies run at −12% with short pauses. Set
+`SINHALA_RATE=-18` in your private `.env` for slower speech. English retains
+the hospital setting of +9%.
+
+## Fast Sinhala speech
+
+Set `TTS_BEARER_TOKEN` to the token for the configured Render service.
+The bot prepares common questions at startup and predicts date and name
+questions as the call progresses. These requests can consume Gemini quota.
+The pool rotates available keys and observes provider cooldowns. Keys from
+the same project may share limits.
+
+For each reusable prompt, local audio takes priority. On a miss the bot waits
+up to `SINHALA_WAIT_MS=650` for 200 ms of Gemini audio or a complete short
+clip. If that takes longer it speaks the matching Azure reply once and keeps
+the download running. Caller interruptions stop playback. Completed,
+verified clips expire after 24 hours. The memory cache holds 4 MiB and
+the disk cache under `~/.cache/whresponse/sinhala-v2` holds 128 MiB.
+Two requests can run at once, with at most 100 pending or running jobs.
+The queue lives in memory and restarts discard unfinished jobs.
+
+Fixed public schedule prompts and greetings can reach Render. Patient
+readbacks and booking references use Azure only. Keep custom greetings
+and any explicitly listed `TTS_CACHE_PHRASES` free of personal data.
+General assistant replies use Azure with this pool unless explicitly listed.
+Use `journalctl --user -u whresponse -f` to see provider and timing logs.
 
 ## Customize the demo
 

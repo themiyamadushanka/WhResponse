@@ -403,3 +403,19 @@ test('hospital silence prompts once then closes without replaying the last quest
   assert.equal(played.length, 2);
   assert.match(played[1], /Thank you for calling/);
 });
+
+test('only reusable schedule prompts can enter the Sinhala voice pool', async t => {
+  const {store} = fixture(t);
+  const fields = [{doctor:'maya',date,time:'09:00'}, {name:'Nimal'}];
+  const call = channelSession(store, {}, () => fields.shift());
+  const ask = async text => {
+    call.received();
+    const answer = await call.answer(text,'si-LK',signal);
+    return call.reusable(answer);
+  };
+  assert.equal(await ask('උදේ නවයට'),true);
+  assert.equal(await ask('Nimal'),false);
+  call.playing();
+  call.played();
+  assert.equal(await ask('ඔව්'),false);
+});

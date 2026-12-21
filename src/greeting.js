@@ -1,11 +1,16 @@
-import { hasSinhalaTts, remoteSinhalaTts } from './remote-sinhala-tts.js';
+import { hasSinhalaTts, remoteSinhalaTts, warmSinhala } from './remote-sinhala-tts.js';
 import { languageSelector } from './language.js';
 import { geminiText, geminiVoice, failover } from './gemini.js';
 import { farewell, conversation, streamReply } from './assistant.js';
+import { pipeline } from 'node:stream/promises';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { keepListening } from './lifecycle.js';
 import { transcribe } from './audio.js';
+
+function sinhalaRate() {
+  return Number(process.env.SINHALA_RATE || -12);
+}
 
 export function greetingOptions(language, env = process.env) {
   const sinhala = language === 'si-LK';
@@ -23,28 +28,20 @@ export function greetingOptions(language, env = process.env) {
 // can report an actionable HTTP status without printing credentials.
 export async function synthesizeGreeting(
   { key, region },
-  { voice, text, signal, rate = 0 },
+  { voice, text, signal, rate = voice.startsWith('si-LK-') ? sinhalaRate() : 0 },
   request = fetch,
 ) {
-  if (voice.startsWith('si-LK-') && hasSinhalaTts()) {
-    try {
-      const audio = await remoteSinhalaTts(text, signal);
-      console.log('[TTS] Remote Sinhala audio ready');
-      return audio;
-    } catch (error) {
-      signal?.throwIfAborted();
-      console.warn('[TTS] Remote Sinhala unavailable; using Azure fallback', error.message);
-    }
-  }
   if (!/^[a-z0-9]+$/.test(region)) throw Error('Use a region code such as eastasia');
   const locale = voice.match(/^([a-z]{2,3}-[A-Z]{2})-[a-zA-Z0-9:-]+$/)?.[1];
   if (!locale) throw Error('Invalid GREETING_VOICE name');
   const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   if (!Number.isInteger(rate) || Math.abs(rate) > 30)
-    throw Error('REPLY_RATE must be an integer from -30 to 30');
-  const spoken = rate
-    ? `<prosody rate="${rate > 0 ? '+' : ''}${rate}%">${escaped}</prosody>`
-    : escaped;
+    throw Error('SINHALA_RATE and REPLY_RATE must be integers from -30 to 30');
+  const paced =
+    locale === 'si-LK'
+      ? escaped.replace(/([.!?।])\s+(?=\S)/gu, '$1<break time="200ms"/> ')
+      : escaped;
+  const spoken = rate ? `<prosody rate="${rate > 0 ? '+' : ''}${rate}%">${paced}</prosody>` : paced;
   const body = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${locale}"><voice name="${voice}">${spoken}</voice></speak>`;
   const hints = {
     400: 'Check the greeting text and voice for this region',
@@ -88,8 +85,36 @@ export async function synthesizeGreeting(
   return audio;
 }
 
+// Startup audio is reusable across calls, so never retain a consumed stream.
+export async function prepareGreeting(speech, options) {
+  if (!options.voice.startsWith('si-LK-') || !hasSinhalaTts())
+    return synthesizeGreeting(speech, options);
+  let ready;
+  const fill = warmSinhala(options.text).then((pcm) => {
+    if (pcm) {
+      const mono = Buffer.alloc(Math.floor(pcm.length / 3) * 2);
+      for (let i = 0; i < mono.length; i += 2) {
+        const pos = i * 1.5;
+        const sample =
+          pos % 2
+            ? (pcm.readInt16LE(pos - 1) + pcm.readInt16LE(pos + 1)) / 2
+            : pcm.readInt16LE(pos);
+        mono.writeInt16LE(Math.round(sample), i);
+      }
+      ready = mono;
+    }
+  });
+  await Promise.race([fill, delay(30)]);
+  if (!ready) {
+    const backup = await synthesizeGreeting(speech, options);
+    ready ??= backup;
+  }
+  return () => ready;
+}
+
 export function playGreeting(audio, signal) {
-  const { pcm, rate } = Buffer.isBuffer(audio) ? { pcm: audio, rate: 16000 } : audio;
+  if (typeof audio === 'function') audio = audio();
+  const { pcm, rate, stream } = Buffer.isBuffer(audio) ? { pcm: audio, rate: 16000 } : audio;
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const player = spawn(
@@ -106,7 +131,7 @@ export function playGreeting(audio, signal) {
       {
         signal,
         stdio: ['pipe', 'ignore', 'inherit'],
-        timeout: 5000 + Math.ceil((pcm.length * 500) / rate),
+        timeout: stream ? 180000 : 5000 + Math.ceil((pcm.length * 500) / rate),
       },
     );
     player.once('error', reject);
@@ -114,7 +139,12 @@ export function playGreeting(audio, signal) {
     player.once('close', (code) =>
       code === 0 ? resolve() : reject(Error('Greeting playback failed')),
     );
-    player.stdin.end(pcm);
+    if (stream) {
+      pipeline(stream, player.stdin, { signal }).catch((error) => {
+        player.kill();
+        reject(error);
+      });
+    } else player.stdin.end(pcm);
   });
 }
 
@@ -137,7 +167,8 @@ export async function handleSpeech({
   if (greeting) {
     report('Connected, playing greeting');
     await delay(settleMs, undefined, { signal });
-    if (ringStart != null) log('[TIMING] detected-to-playback-request-ms', Math.round(performance.now() - ringStart));
+    if (ringStart != null)
+      log('[TIMING] detected-to-playback-request-ms', Math.round(performance.now() - ringStart));
     await play(greeting, signal);
   }
   if (signal.aborted) return;
@@ -145,7 +176,9 @@ export async function handleSpeech({
   const selectLanguage = languageSelector(speech?.language);
   const route = failover(log);
   const azureAsk = ask || streamReply;
-  let callerTurn = 0, replyTurn, currentReply,
+  let callerTurn = 0,
+    replyTurn,
+    currentReply,
     idleTimer,
     idleStart = 0,
     lastSpoken,
@@ -171,7 +204,8 @@ export async function handleSpeech({
               lastLocale === 'si-LK'
                 ? 'ඔබට සුබ දවසක්!'
                 : 'I’ll end the call for now. Thank you for calling.',
-              lastLocale, true,
+              lastLocale,
+              true,
             );
             if (!signal.aborted && version === idleVersion) await hangup();
             return;
@@ -240,28 +274,47 @@ export async function handleSpeech({
     const voice = configured?.startsWith(language + '-')
       ? configured
       : greetingOptions(language, {}).voice;
-    const rate = Number(process.env.REPLY_RATE ?? (language === 'si-LK' ? 4 : 0));
+    const rate = language === 'si-LK' ? sinhalaRate() : Number(process.env.REPLY_RATE ?? 0);
     const turn = new AbortController();
     currentReply = turn;
     const playback = AbortSignal.any([signal, turn.signal]);
     try {
       const synthesisStart = performance.now();
       const azure = () => synthesize(speech, { voice, text, signal: playback, rate });
-      const pcm = ai.geminiKey
-        ? await route(
-            language === 'si-LK' ? 'voice-si' : 'voice',
-            playback,
-            language === 'si-LK' ? 8000 : 4000,
-            (attempt) => geminiVoice(ai.geminiKey, text, language, attempt),
-            azure,
-          )
-        : await azure();
+      const usePool = language === 'si-LK' && hasSinhalaTts();
+      const reusable =
+        idlePrompt ||
+        (clinic
+          ? clinic.reusable(text)
+          : (process.env.TTS_CACHE_PHRASES || '').split('|').includes(text));
+      const pooled = usePool && reusable ? await remoteSinhalaTts(text, playback) : null;
+      playback.throwIfAborted();
+      if (usePool)
+        log(
+          '[TTS]',
+          pooled ? (pooled.stream ? 'Gemini stream' : 'Gemini cached') : 'Azure Sinhala',
+        );
+      const pcm =
+        pooled ||
+        (ai.geminiKey && !usePool && !(clinic && !reusable && language === 'si-LK')
+          ? await route(
+              language === 'si-LK' ? 'voice-si' : 'voice',
+              playback,
+              language === 'si-LK' ? 8000 : 4000,
+              (attempt) => geminiVoice(ai.geminiKey, text, language, attempt),
+              azure,
+            )
+          : await azure());
       playback.throwIfAborted();
       log('[TIMING] synthesis-ms', Math.round(performance.now() - synthesisStart));
       if (!idlePrompt) clinic?.playing();
+      if (usePool && clinic && reusable) {
+        for (const phrase of clinic.nextPhrases()) void warmSinhala(phrase);
+      }
       await play(pcm, playback);
       if (!idlePrompt) clinic?.played();
-      const ending = () => replyTurn === callerTurn &&
+      const ending = () =>
+        replyTurn === callerTurn &&
         (clinic ? clinic.shouldHangup(text) : text.trim() === farewell(language));
       if (hangup && ending() && process.env.AUTO_HANGUP !== '0') {
         await delay(500, undefined, { signal: playback });

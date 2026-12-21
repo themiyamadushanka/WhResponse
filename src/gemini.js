@@ -123,7 +123,7 @@ export async function geminiVoice(key, text, language, signal) {
   try {
     const cached = JSON.parse(await readFile(file, 'utf8'));
     const pcm = Buffer.from(cached.pcm, 'base64');
-    if (Date.now() - cached.created < 30 * 86400000 && pcm.length && !(pcm.length % 2) && [16000,24000,48000].includes(cached.rate)) {
+    if (Date.now() - cached.created < 86400000 && pcm.length && !(pcm.length % 2) && [16000,24000,48000].includes(cached.rate)) {
       signal?.throwIfAborted();
       return { pcm, rate: cached.rate };
     }
@@ -158,6 +158,11 @@ export function failover(log = console.log) {
     } catch (error) {
       signal.throwIfAborted();
       retryAt.set(stage, Date.now() + 60000);
+      // Both languages use the same direct Google voice model and quota.
+      if (error.message === 'HTTP 429' && ['voice', 'voice-si'].includes(stage)) {
+        retryAt.set('voice', Date.now() + 60000);
+        retryAt.set('voice-si', Date.now() + 60000);
+      }
       const reason = timeout.aborted
         ? 'timeout'
         : /^HTTP \d+$/.test(error.message)

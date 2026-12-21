@@ -213,6 +213,6 @@ test(
     });
     assert.deepEqual(heard, ['one', 'two']);
     assert.deepEqual(stopped, [true]);
-    assert.deepEqual(rates, [4, 4]);
+    assert.deepEqual(rates, [-12, -12]);
   },
 );

@@ -108,6 +108,12 @@ function introducedName(text, expectingName) {
   return name;
 }
 
+export const commonQuestions = [
+  'ඔබට හමුවෙන්න ඕනේ මොන ඩොක්ටර්ද?',
+  'රෝගියාගේ නම කියන්න පුළුවන්ද?',
+  doctors.map(d => d.si).join(', ') + '. කාවද හමුවෙන්න ඕනේ?',
+];
+
 export function channelSession(store, config, extract = interpret, render = naturalReply) {
   let suggestion,
     state = {},
@@ -120,7 +126,12 @@ export function channelSession(store, config, extract = interpret, render = natu
     missedNames = 0,
     lastAction = '',
     history = [];
-  let closing;
+  let closing, shareable;
+  function nextPhrases() {
+    if (lastAction === 'doctor') return doctors.map(d => 'ඩොක්ටර් ' + d.si + ' හමුවෙන්න කවදාටද ඕනේ?');
+    if (lastAction === 'time') return [commonQuestions[1]];
+    return [];
+  }
   function received() {
     sequence++;
     closing = undefined;
@@ -142,6 +153,7 @@ export function channelSession(store, config, extract = interpret, render = natu
     return pending && !heard;
   }
   async function answer(text, locale, signal) {
+    shareable = undefined;
     const turn = sequence,
       si = locale === 'si-LK',
       say = (a, b) => (si ? a : b);
@@ -156,6 +168,8 @@ export function channelSession(store, config, extract = interpret, render = natu
     const prefixLanguage = switching ? languageAcknowledgement(locale) + ' ' : '';
     const fixed = (action, reply) => {
       reply = prefixLanguage + reply;
+      // Only fixed prompts composed of public schedule facts may leave for Render.
+      if (si && !state.name && !pending && !booked && action !== 'confirm') shareable = reply;
       lastAction = action;
       history.push({ caller: text, assistant: reply });
       return reply;
@@ -205,6 +219,7 @@ export function channelSession(store, config, extract = interpret, render = natu
     const no = decline.test(words);
     const close = () => {
       const reply = farewell(locale);
+      if (si) shareable = reply;
       if (turn === sequence) closing = { turn, text: reply };
       return reply;
     };
@@ -339,6 +354,7 @@ export function channelSession(store, config, extract = interpret, render = natu
           'saved',
           say('ඔබට තවත් සහායක් අවශ්‍යද?', 'Your appointment is already confirmed. How can I help?'),
         );
+      if (si) return fixed('saved', 'ඔබට තවත් සහායක් අවශ්‍යද?');
       const reply = await respond(
         input.intent === 'thanks' ? 'thanks' : 'already_saved',
         {},
@@ -498,5 +514,5 @@ export function channelSession(store, config, extract = interpret, render = natu
     }
     return askConfirm();
   }
-  return { answer, playing, played, stopped, confirming, received, shouldHangup };
+  return { reusable: text => shareable === text, nextPhrases, answer, playing, played, stopped, confirming, received, shouldHangup };
 }

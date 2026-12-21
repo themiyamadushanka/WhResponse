@@ -1,8 +1,8 @@
-import { configureSinhalaTts } from './src/remote-sinhala-tts.js';
+import { configureSinhalaTts, warmSinhala, hasSinhalaTts } from './src/remote-sinhala-tts.js';
 import { openAIConfig } from './src/assistant.js';
 import { liveFeed, livePanel } from './src/live.js';
 import { speechSettings, aiSettings, geminiSettings } from './src/speech-settings.js';
-import { greetingOptions, synthesizeGreeting } from './src/greeting.js';
+import { greetingOptions, prepareGreeting } from './src/greeting.js';
 import { monitorCalls } from './src/calls.js';
 import http from 'node:http';
 import { join } from 'node:path';
@@ -294,8 +294,8 @@ async function startBrowser() {
         if (!speech) throw Error('Set TRANSCRIBE=1 with GREET=1');
         report('Preparing spoken greeting');
         if (ai?.clinic && speech.bilingual) {
-          greeting = await hospital.welcome(speech, synthesizeGreeting);
-        } else greeting = await synthesizeGreeting(speech, greetingOptions(speech.language));
+          greeting = await hospital.welcome(speech, prepareGreeting);
+        } else greeting = await prepareGreeting(speech, greetingOptions(speech.language));
         console.log('[TTS] Greeting ready');
         if (process.env.SPEECH_SETTINGS_MODE === 'save') {
           await speechSettings().save(speech);
@@ -309,6 +309,10 @@ async function startBrowser() {
           ai.model,
           speech?.bilingual ? 'si-LK + en-US' : '',
         );
+      if (ai?.clinic && hasSinhalaTts() && speech?.language === 'si-LK') {
+        const { commonQuestions } = await import('./extras/hospital/booking.js');
+        for (const phrase of commonQuestions) void warmSinhala(phrase);
+      }
       await monitorCalls(client.page, { selectors, speech, greeting, report, ai, emit });
     }
   } catch (e) {

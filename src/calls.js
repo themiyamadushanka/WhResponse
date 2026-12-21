@@ -48,7 +48,7 @@ export async function monitorCalls(
   page.on('popup', () => console.log('[CHECK] Browser popup opened'));
   report(waiting);
   while (!page.isClosed()) {
-    await delay(Math.min(interval, detectedAt && !attempted ? 100 : 350));
+    await delay(Math.min(interval, detectedAt && !attempted ? 75 : 225));
     if (page.isClosed()) break;
     try {
       if (!(await incoming.count())) {
@@ -84,8 +84,7 @@ export async function monitorCalls(
         report('Answer disabled or covered, waiting for prompt');
         continue;
       }
-      const before = await page.evaluate(callState);
-      console.log('[BEFORE]', JSON.stringify(before));
+      console.log('[TIMING] detected-to-answer-ms', Math.round(performance.now() - detectedAt));
       // Native controls support keyboard activation even during animation.
       // For custom controls use Playwright's checked pointer input.
       if (target.native) await answer.press('Enter', { timeout: 1500 });
@@ -97,7 +96,7 @@ export async function monitorCalls(
       let gone = false;
       while (!page.isClosed() && !(await activeCall())) {
         const ringing = (await incoming.count()) > 0;
-        const state = await page.evaluate(callState);
+        const state = process.env.CALL_DEBUG === '1' ? await page.evaluate(callState) : {};
         const check = JSON.stringify({ ...state, ringing, windows: page.context().pages().length });
         if (check !== previousCheck) {
           console.log('[CHECK]', check);
@@ -113,7 +112,7 @@ export async function monitorCalls(
           report('Answer unconfirmed, no visible hangup control');
           break;
         }
-        await delay(Math.min(interval, 120));
+        await delay(Math.min(interval, 90));
       }
       if (!attempted || page.isClosed() || !(await activeCall())) continue;
       console.log('[TIMING] detected-to-active-ms', Math.round(performance.now() - detectedAt));

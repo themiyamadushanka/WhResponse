@@ -1,98 +1,213 @@
-// Remote Sinhala synthesis; no local model or additional dependencies.
-let token;
-let blockedUntil = 0;
-const cache = new Map();
-let cacheBytes = 0;
-const CACHE_LIMIT = 4 * 1024 * 1024;
-const CACHE_TTL = 5 * 60 * 1000;
-export function configureSinhalaTts(value) { token = value?.trim(); cache.clear(); cacheBytes = 0; blockedUntil = 0; }
-export function hasSinhalaTts() { return Boolean(token); }
-export async function remoteSinhalaTts(text, signal, request = fetch) {
-  if (!token) throw Error('Sinhala TTS token not configured');
-  const parts = [];
-  let remaining = text.trim();
-  while (remaining.length) {
-    let end = Math.min(remaining.length, 500);
-    if (end < remaining.length) {
-      const boundary = remaining.lastIndexOf(' ', end);
-      if (boundary > 0) end = boundary;
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { voiceCache } from './voice-cache.js';
+
+const url = 'https://whresponse-gemini-tts.onrender.com/tts/stream';
+const hash = (data) => createHash('sha256').update(data).digest();
+const rate = 24000;
+let service;
+export function configureSinhalaTts(value) {
+  service = value?.trim() ? createSpeechPool(value.trim()) : undefined;
+}
+export function hasSinhalaTts() {
+  return Boolean(service);
+}
+export function warmSinhala(text) {
+  return service?.warm(text);
+}
+export function remoteSinhalaTts(text, signal) {
+  return service?.speak(text, signal);
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+// Multiple listeners can join the same generation. Detaching one caller never
+// interrupts the bounded producer or causes late audio to start a second player.
+function recording() {
+  const chunks = [];
+  let changed = deferred(),
+    done = false,
+    failure;
+  async function* stream() {
+    let index = 0;
+    while (true) {
+      if (index < chunks.length) yield chunks[index++];
+      else if (failure) throw failure;
+      else if (done) return;
+      else await changed.promise;
     }
-    const chunk = remaining.slice(0, end);
-    remaining = remaining.slice(end).trimStart();
-    signal?.throwIfAborted();
-    const cached = cache.get(chunk);
-    if (cached) {
-      cache.delete(chunk);
-      if (cached.expires > Date.now()) {
-        cache.set(chunk, cached);
-        parts.push(cached.pcm);
-        continue;
-      }
-      cacheBytes -= cached.pcm.length;
-    }
-    if (Date.now() < blockedUntil) throw Error('Remote Sinhala TTS rate-limit cooldown');
-    const timeout = AbortSignal.timeout(65000);
-    const response = await request('https://whresponse-gemini-tts.onrender.com/tts', {
-      method: 'POST', redirect: 'error',
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: chunk }),
-    });
-    if (!response.ok) {
-      if (response.status === 429) {
-        const retry = response.headers.get('retry-after');
-        const seconds = retry && /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry || '') - Date.now();
-        blockedUntil = Date.now() + Math.max(1000, Number.isFinite(seconds) ? seconds : 60000);
-      }
-      await response.body?.cancel();
-      throw Error('Remote Sinhala TTS HTTP ' + response.status);
-    }
-    if (!/^audio\/wav\b/i.test(response.headers.get('content-type') || '')) {
-      await response.body?.cancel();
-      throw Error('Remote Sinhala TTS invalid content type');
-    }
-    const reader = response.body.getReader();
-    const buffers = [];
-    let length = 0;
-    try {
-      while (true) {
-        const {done,value} = await reader.read();
-        if (done) break;
-        length += value.length;
-        if (length > 8 * 1024 * 1024) throw Error('Remote Sinhala TTS audio too large');
-        buffers.push(Buffer.from(value));
-      }
-    } finally { await reader.cancel().catch(() => {}); }
-    const wav = Buffer.concat(buffers);
-    if (wav.length < 46 || wav.toString('ascii',0,4) !== 'RIFF' ||
-        wav.toString('ascii',8,16) !== 'WAVEfmt ' ||
-        wav.readUInt32LE(16) !== 16 || wav.readUInt16LE(20) !== 1 ||
-        wav.readUInt16LE(22) !== 1 || wav.readUInt32LE(24) !== 24000 ||
-        wav.readUInt16LE(34) !== 16 || wav.toString('ascii',36,40) !== 'data' ||
-        wav.readUInt32LE(40) !== wav.length - 44 || (wav.length-44)%2)
-      throw Error('Remote Sinhala TTS invalid WAV');
-    // Convert 24 kHz PCM to the existing 16 kHz greeting/playback contract.
-    const n = (wav.length-44)/2;
-    const pcm = Buffer.alloc(Math.floor(n*2/3)*2);
-    for(let i=0;i<pcm.length/2;i++){
-      const pos=i*1.5, j=Math.floor(pos), f=pos-j;
-      const a=wav.readInt16LE(44+j*2), b=wav.readInt16LE(44+Math.min(j+1,n-1)*2);
-      pcm.writeInt16LE(Math.round(a+(b-a)*f),i*2);
-    }
-    signal?.throwIfAborted();
-    if (pcm.length <= CACHE_LIMIT) {
-      const prior = cache.get(chunk);
-      if (prior) { cacheBytes -= prior.pcm.length; cache.delete(chunk); }
-      while (cache.size && (cacheBytes + pcm.length > CACHE_LIMIT || cache.size >= 32)) {
-        const key = cache.keys().next().value;
-        cacheBytes -= cache.get(key).pcm.length;
-        cache.delete(key);
-      }
-      cache.set(chunk, {pcm, expires: Date.now() + CACHE_TTL});
-      cacheBytes += pcm.length;
-    }
-    parts.push(pcm);
   }
-  if (!parts.length) throw Error('Empty Sinhala TTS text');
-  return Buffer.concat(parts);
+  return {
+    stream,
+    chunks,
+    append(chunk) {
+      chunks.push(chunk);
+      changed.resolve();
+      changed = deferred();
+    },
+    finish(error) {
+      failure = error;
+      done = true;
+      changed.resolve();
+    },
+  };
+}
+
+export function createSpeechPool(
+  token,
+  {
+    request = fetch,
+    model = process.env.SINHALA_MODEL || 'gemini-3.8-flash-lite-tts',
+    wait = Number(process.env.SINHALA_WAIT_MS || 650),
+    dir = join(process.env.TTS_CACHE_DIR || join(homedir(), '.cache', 'whresponse'), 'sinhala-v2'),
+  } = {},
+) {
+  if (!Number.isInteger(wait) || wait < 0 || wait > 5000) throw Error('Invalid SINHALA_WAIT_MS');
+  const cache = voiceCache(dir);
+  const jobs = new Map(),
+    queue = [];
+  let running = 0,
+    blockedUntil = 0,
+    timer;
+
+  async function generate(job) {
+    const start = performance.now();
+    const response = await request(url, {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(65000),
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/json',
+        'X-TTS-Integrity': 'sha256',
+      },
+      body: JSON.stringify({ text: job.text, model }),
+    });
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get('retry-after')) || 60;
+      blockedUntil = Math.max(blockedUntil, Date.now() + Math.max(1, seconds) * 1000);
+      await response.body?.cancel();
+      if (!job.retry) {
+        job.retry = true;
+        job.active = false;
+        queue.unshift(job);
+        return;
+      }
+    }
+    if (
+      !response.ok ||
+      response.headers.get('content-type') !== 'audio/pcm;rate=24000;channels=1;format=s16le' ||
+      response.headers.get('x-tts-integrity') !== 'sha256'
+    ) {
+      await response.body?.cancel();
+      throw Error('Invalid Gemini response HTTP ' + response.status);
+    }
+    const track = job.track;
+    let tail = Buffer.alloc(0),
+      size = 0;
+    for await (const data of response.body) {
+      const bytes = Buffer.concat([tail, data]);
+      const end = Math.max(0, bytes.length - 32) & ~1;
+      tail = bytes.subarray(end);
+      if (!end) continue;
+      size += end;
+      if (size > 8388608) throw Error('Oversized audio');
+      track.append(bytes.subarray(0, end));
+      if (size >= 9600 && !job.playable) {
+        job.playable = true;
+        console.log('[TTS] Gemini playable-ms', Math.round(performance.now() - start));
+        job.ready.resolve({ stream: track.stream, rate });
+      }
+    }
+    const pcm = Buffer.concat(track.chunks);
+    if (!size || !hash(pcm).equals(tail)) throw Error('Incomplete audio');
+    track.finish();
+    job.ready.resolve({ pcm, rate });
+    await cache.put(job.id, pcm);
+    job.complete.resolve(pcm);
+  }
+
+  function pump() {
+    clearTimeout(timer);
+    if (!queue.length) return;
+    if (Date.now() < blockedUntil) {
+      timer = setTimeout(pump, Math.min(2147483647, blockedUntil - Date.now())).unref();
+      return;
+    }
+    while (running < 2 && queue.length) {
+      // Reserve a slot for live callers during speculative warmup.
+      if (running && !queue[0].active) break;
+      const job = queue.shift();
+      running++;
+      generate(job)
+        .catch((error) => {
+          console.warn('[TTS] Background speech unavailable', error.name);
+          job.track.finish(error);
+        })
+        .finally(() => {
+          running--;
+          if (!queue.includes(job)) {
+            jobs.delete(job.id);
+            job.ready.resolve(null);
+            job.complete.resolve(null);
+          }
+          pump();
+        });
+    }
+  }
+
+  async function lookup(value, active) {
+    const text = value.normalize('NFC').trim().replace(/\s+/gu, ' ');
+    if (!text || text.length > 500) return;
+    const id = hash(JSON.stringify([2, model, 'Kore', text])).toString('hex');
+    const pcm = await cache.get(id);
+    if (pcm) return { pcm, rate };
+    let job = jobs.get(id);
+    if (!job) {
+      if (jobs.size >= 100) return;
+      job = { id, text, active, ready: deferred(), complete: deferred(), track: recording() };
+      jobs.set(id, job);
+      queue.push(job);
+    }
+    const index = queue.indexOf(job);
+    if (active && index >= 0) {
+      job.active = true;
+      queue.splice(index, 1);
+      queue.unshift(job);
+    }
+    pump();
+    return job;
+  }
+  async function warm(text) {
+    const job = await lookup(text, false);
+    return job?.pcm || job?.complete.promise;
+  }
+  async function speak(text, signal) {
+    signal?.throwIfAborted();
+    const cutoff = deferred();
+    const timeout = setTimeout(() => cutoff.resolve(null), wait);
+    const stop = () => cutoff.resolve(null);
+    signal?.addEventListener('abort', stop, { once: true });
+    try {
+      const audio = await Promise.race([
+        cutoff.promise,
+        lookup(text, true).then((job) =>
+          job?.pcm ? job : Date.now() < blockedUntil ? null : job?.ready.promise,
+        ),
+      ]);
+      signal?.throwIfAborted();
+      return audio?.stream ? { stream: audio.stream(), rate } : audio;
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', stop);
+    }
+  }
+  return { speak, warm };
 }
