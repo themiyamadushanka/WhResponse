@@ -16,6 +16,7 @@ const client = new WhatsAppVoice();
 let status = 'waiting for configuration',
   started = false,
   qrCache = null,
+  linked = false,
   qrAt = 0,
   qrPending = null;
 const dashboard = readFileSync(new URL('./src/dashboard.html', import.meta.url), 'utf8');
@@ -79,7 +80,12 @@ const server = http
         }
         if (!qrPending && Date.now() - qrAt > 3000)
           qrPending = (async () => {
-            const data = await client.page.evaluate(() => {
+            const result = await client.page.evaluate(() => {
+              // Missing QR alone can also mean WhatsApp is still loading.
+              const chats = document.querySelector(
+                '#pane-side, [data-testid="chat-list"], #side [aria-label="Chats"]',
+              );
+              if (chats?.checkVisibility()) return { linked: true };
               const canvases = [...document.querySelectorAll('canvas')].filter((c) => {
                 const r = c.getBoundingClientRect();
                 return (
@@ -93,14 +99,20 @@ const server = http
                 canvases.find((c) => c.closest('[data-ref]')) ||
                 canvases.find((c) => c.getAttribute('aria-label')?.toLowerCase().includes('qr')) ||
                 canvases[0];
-              return canvas ? canvas.toDataURL('image/png') : null;
+              return { linked: false, data: canvas?.toDataURL('image/png') };
             });
+            linked = result.linked;
+            const data = result.data;
             qrCache = data ? Buffer.from(data.split(',')[1], 'base64') : null;
             qrAt = Date.now();
           })().finally(() => {
             qrPending = null;
           });
         if (qrPending) await qrPending;
+        if (linked) {
+          res.writeHead(204);
+          return res.end();
+        }
         if (!qrCache) {
           res.statusCode = 404;
           res.end('QR not visible');

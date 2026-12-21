@@ -28,7 +28,7 @@ export function liveFeed(server, auth) {
 }
 
 export const livePanel = `
-<section style="max-width:560px;margin:24px auto;text-align:left">
+<section class="live">
 <h2>Live call</h2><small id="link">Connecting…</small>
 <p>Caller</p><strong id="caller" dir="auto"></strong>
 <p>Assistant</p><strong id="reply" dir="auto"></strong>
@@ -42,10 +42,11 @@ function connectFeed(){
   socket.onmessage=event=>{
     const {type,text}=JSON.parse(event.data);
     if(type==='end'){caller.textContent=reply.textContent='';link.textContent='Call ended';}
-    if(type==='partial'||type==='user'){caller.textContent=text;link.textContent=type==='partial'?'Listening…':'Recognized';}
+    if(type==='partial'||type==='user'){caller.textContent=text;link.textContent=type==='partial'?'Listening…':'Caller speaking';}
     if(type==='start')reply.textContent='…';
     if(type==='delta')reply.textContent=(reply.textContent==='…'?'':reply.textContent)+text;
-    if(type==='reply'||type==='error')reply.textContent=text;
+    if(type==='reply')reply.textContent=text;
+    if(type==='error')reply.textContent='The assistant couldn’t reply. Please try again.';
   };
 }
 connectFeed();

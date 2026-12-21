@@ -1,7 +1,7 @@
 export { schedule } from './schedule.js';
 export { clinicRequest } from './routes.js';
 export const navigation =
-  '<nav><b>QR &amp; calls</b> · <a href="/hospital" target="_blank" rel="noopener">Doctor channeling ↗</a></nav>';
+  '<nav><a href="/hospital" target="_blank" rel="noopener">Appointments</a></nav>';
 export async function welcome(speech, synthesizeGreeting) {
   const english = await synthesizeGreeting(speech, {
     voice: 'en-US-JennyNeural',

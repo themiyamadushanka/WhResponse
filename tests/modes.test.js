@@ -28,8 +28,53 @@ for (const hospital of [false, true]) {
       });
     assert.equal((await fetch(base + '/hospital')).status, 401);
     const page = await (await get('/')).text();
-    assert.equal(page.includes('Doctor channeling'), hospital);
+    assert.equal(page.includes('Appointments'), hospital);
     assert.equal((await get('/hospital')).status, hospital ? 200 : 404);
     assert.equal((await get('/api/schedule')).status, hospital ? 200 : 404);
   });
 }
+
+test(
+  'link screen waits for confirmation, hides the code on request and fits phones',
+  { skip: !process.env.TEST_CHROMIUM },
+  async (t) => {
+    const { chromium } = await import('playwright');
+    const { readFileSync } = await import('node:fs');
+    const html = readFileSync(new URL('../src/dashboard.html', import.meta.url), 'utf8');
+    const browser = await chromium.launch({ executablePath: process.env.TEST_CHROMIUM });
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+    page.setDefaultTimeout(6000);
+    let status = 404;
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      'base64',
+    );
+    await page.route('http://localhost/**', (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/status')
+        return route.fulfill({ json: { status: 'Waiting for incoming voice calls' } });
+      if (path === '/qr.png')
+        return route.fulfill(status === 200 ? { contentType: 'image/png', body: png } : { status });
+      return route.fulfill({ contentType: 'text/html', body: html });
+    });
+    await page.goto('http://localhost/');
+    await page.getByText('Scan later').waitFor();
+    assert.equal(await page.locator('body').getAttribute('data-mode'), 'waiting');
+    status = 200;
+    await page.reload();
+    await page.locator('#qr').waitFor();
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true,
+    );
+    await page.getByText('Scan later').click();
+    assert.equal(await page.locator('#qr').getAttribute('src'), null);
+    await page.getByText('Show code').click();
+    await page.locator('#qr').waitFor();
+    status = 204;
+    await page.getByText('Ready for calls').waitFor();
+    assert.equal(await page.locator('#qr').getAttribute('src'), null);
+    assert.equal(await page.locator('#steps').isVisible(), false);
+  },
+);

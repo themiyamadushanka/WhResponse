@@ -1,52 +1,503 @@
 <!doctype html>
-<html>
-  <meta name="viewport" content="width=device-width,initial-scale=1" /><title>WhResponse</title>
-  <body style="font: 16px system-ui; text-align: center; padding: 24px">
-    <!--hospital-->
-    <h1>WhResponse</h1>
-    <p id="status">Connecting…</p>
-    <img
-      id="qr"
-      hidden
-      alt="WhatsApp QR"
-      style="
-        width: 280px;
-        max-width: 100%;
-        image-rendering: pixelated;
-        padding: 12px;
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WhResponse · WhatsApp</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        background: #f4f6f3;
+        color: #102f2b;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      header,
+      main {
+        width: min(980px, 92%);
+        margin: auto;
+      }
+      header,
+      .brand,
+      .badge,
+      button,
+      nav a,
+      .note {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      header {
+        justify-content: space-between;
+        padding: 28px 0;
+        border-bottom: 1px solid #dbe3dd;
+      }
+      .brand {
+        font-size: 22px;
+        letter-spacing: -1px;
+        font-weight: 750;
+      }
+      .brand svg {
+        width: 38px;
+      }
+      nav a,
+      button {
+        font: 600 14px system-ui;
+        color: #175746;
+        text-decoration: none;
         background: white;
-      "
-    />
-    <p id="hint">Waiting for QR code…</p>
-    <p>WhatsApp → Linked devices → Link a device</p>
-    <a href="/inspect">Inspect browser</a
-    ><!--live-->
-    <script>
-      async function refresh() {
-        let next = 5000;
-        try {
-          const s = await fetch('/status', { cache: 'no-store' });
-          if (!s.ok) throw Error('Server reconnecting');
-          document.getElementById('status').textContent = (await s.json()).status;
-          const r = await fetch('/qr.png?t=' + Date.now(), { cache: 'no-store' });
-          const img = document.getElementById('qr');
-          if (r.ok) {
-            const old = img.src;
-            img.src = URL.createObjectURL(await r.blob());
-            img.hidden = false;
-            if (old.startsWith('blob:')) URL.revokeObjectURL(old);
-            document.getElementById('hint').textContent = 'Scan the QR code';
-          } else {
-            img.hidden = true;
-            document.getElementById('hint').textContent = 'Waiting for QR or already linked…';
-          }
-        } catch (e) {
-          document.getElementById('qr').hidden = true;
-          document.getElementById('hint').textContent = 'Reconnecting to server…';
-        } finally {
-          setTimeout(refresh, next);
+        border: 1px solid #cedbd3;
+        border-radius: 30px;
+        padding: 11px 18px;
+        cursor: pointer;
+        justify-content: center;
+      }
+      nav a:hover,
+      button:hover {
+        background: #e0f6e9;
+      }
+      main {
+        margin: clamp(28px, 7vh, 84px) auto;
+      }
+      .card,
+      .live {
+        background: white;
+        border: 1px solid #dce6de;
+        border-radius: 28px;
+        box-shadow: 0 14px 48px #193f3110;
+      }
+      .card {
+        display: grid;
+        grid-template-columns: 1.15fr 1fr;
+        overflow: hidden;
+      }
+      .copy {
+        padding: clamp(26px, 4vw, 54px);
+      }
+      .badge {
+        display: inline-flex;
+        background: #e6f6ee;
+        color: #17624a;
+        border-radius: 25px;
+        padding: 6px 12px;
+        font-size: 13px;
+        font-weight: 650;
+      }
+      .badge:before {
+        content: '';
+        width: 8px;
+        height: 8px;
+        background: #169666;
+        border-radius: 50%;
+      }
+      h1 {
+        font-size: clamp(32px, 4vw, 46px);
+        letter-spacing: -0.05em;
+        line-height: 1.08;
+        margin: 22px 0 16px;
+      }
+      p {
+        color: #536862;
+        margin: 0;
+      }
+      ol {
+        padding: 0;
+        list-style: none;
+        counter-reset: step;
+        margin: 28px 0 0;
+      }
+      li {
+        display: grid;
+        grid-template-columns: 32px 1fr;
+        gap: 14px;
+        align-items: start;
+        margin-top: 20px;
+        counter-increment: step;
+      }
+      li:before {
+        content: counter(step);
+        background: #eff4f1;
+        width: 32px;
+        height: 32px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        font-size: 14px;
+        font-weight: 700;
+      }
+      li span {
+        padding-top: 3px;
+      }
+      li small {
+        display: block;
+        font-size: 14px;
+        color: #526860;
+        margin-top: 4px;
+      }
+      aside {
+        background:
+          radial-gradient(#9fc9b844 1px, transparent 1.5px) 0 0/16px 16px,
+          #e4f5eb;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 20px;
+        padding: 42px 22px;
+        text-align: center;
+      }
+      .frame {
+        width: min(100%, 300px);
+        aspect-ratio: 1;
+        background: white;
+        border-radius: 22px;
+        padding: 18px;
+        display: grid;
+        place-items: center;
+        box-shadow: 0 10px 26px #146c4914;
+      }
+      #qr {
+        width: 100%;
+        image-rendering: pixelated;
+      }
+      #symbol {
+        width: 80px;
+        height: 80px;
+        color: #147255;
+      }
+      #hint {
+        font-weight: 600;
+        color: #205747;
+        font-size: 15px;
+        max-width: 310px;
+      }
+      .note {
+        justify-content: center;
+        font-size: 14px;
+        margin: 22px auto;
+        color: #526860;
+      }
+      .note svg {
+        flex: none;
+        width: 18px;
+      }
+      .live {
+        padding: 26px 32px;
+        overflow-wrap: anywhere;
+      }
+      .live h2 {
+        margin: 0;
+        letter-spacing: -0.04em;
+      }
+      .live p {
+        margin-top: 15px;
+        font-size: 14px;
+      }
+      .live strong:empty:after {
+        content: '—';
+        color: #82958b;
+      }
+      body:not([data-mode='linked']) .live {
+        display: none;
+      }
+      body[data-mode='linked'] .frame,
+      body[data-mode='later'] .frame {
+        width: 122px;
+        border-radius: 50%;
+      }
+      body[data-mode='linked'] aside,
+      body[data-mode='later'] aside {
+        padding: 28px;
+      }
+      body[data-mode='error'] .badge {
+        background: #fff1d9;
+        color: #814400;
+      }
+      @media (max-width: 720px) {
+        header {
+          padding: 16px 0;
+        }
+        .brand {
+          font-size: 18px;
+          gap: 6px;
+        }
+        .brand svg {
+          width: 31px;
+        }
+        nav a {
+          font-size: 12px;
+          padding: 10px;
+        }
+        main {
+          margin: 18px auto;
+        }
+        .card {
+          grid-template-columns: 100%;
+        }
+        .copy {
+          display: contents;
+        }
+        .intro {
+          padding: 24px 22px 18px;
+        }
+        h1 {
+          margin: 12px 0;
+          font-size: 32px;
+        }
+        aside {
+          padding: 20px;
+          gap: 12px;
+        }
+        .frame {
+          width: min(100%, 248px);
+          padding: 14px;
+        }
+        ol {
+          order: 3;
+          padding: 0 22px 26px;
+          margin: 0;
+        }
+        .note {
+          font-size: 13px;
+        }
+        .live {
+          padding: 22px;
         }
       }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="13" fill="#103e34" />
+          <path
+            d="M8 18v4m6-9v14m6-19v24m6-19v14m6-9v4"
+            stroke="#a3f4b4"
+            stroke-width="3"
+            stroke-linecap="round"
+          /></svg
+        >WhResponse
+      </div>
+      <!--hospital-->
+    </header>
+    <main>
+      <div class="card">
+        <div class="copy">
+          <div class="intro" aria-live="polite">
+            <span id="badge" class="badge">Getting ready</span>
+            <h1 id="title">Link WhatsApp</h1>
+            <p id="description">We’re checking whether your phone is already linked.</p>
+          </div>
+          <ol id="steps" hidden>
+            <li>
+              <span
+                >Open <b>WhatsApp</b> on your phone.<small
+                  >On Android, tap ⋮. On iPhone, tap Settings.</small
+                ></span
+              >
+            </li>
+            <li>
+              <span>Tap <b>Linked devices</b>, then <b>Link a device</b>.</span>
+            </li>
+            <li><span>Point your phone at the code on this screen.</span></li>
+          </ol>
+        </div>
+        <aside>
+          <div class="frame" id="frame">
+            <img id="qr" alt="Scan this code with WhatsApp on your phone" hidden />
+            <svg
+              id="symbol"
+              viewBox="0 0 64 64"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="4"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path id="icon" d="M32 10a22 22 0 1 0 22 22" />
+            </svg>
+          </div>
+          <p id="hint" role="status">Checking WhatsApp…</p>
+          <button id="action" hidden>Scan later</button>
+        </aside>
+      </div>
+      <p class="note">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="5" y="10" width="14" height="11" rx="3" />
+          <path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg
+        ><span id="privacy">Keep this code private. Only scan it with your own phone.</span>
+      </p>
+      <!--live-->
+    </main>
+    <script>
+      const el = (id) => document.getElementById(id);
+      let timer,
+        paused = false,
+        attempt = 0,
+        waitingSince = Date.now();
+      function show(mode, badge, title, description, hint, action = '') {
+        document.body.dataset.mode = mode;
+        for (const [id, value] of Object.entries({ badge, title, description, hint, action })) {
+          if (el(id).textContent !== value) el(id).textContent = value;
+        }
+        el('steps').hidden = mode !== 'scan';
+        el('action').hidden = !action;
+        el('qr').hidden = mode !== 'scan';
+        el('symbol').style.display = mode === 'scan' ? 'none' : 'block';
+        if (mode !== 'scan' && el('qr').hasAttribute('src')) {
+          URL.revokeObjectURL(el('qr').src);
+          el('qr').removeAttribute('src');
+        }
+        el('icon').setAttribute(
+          'd',
+          mode === 'linked'
+            ? 'M12 32l14 14 27-29'
+            : mode === 'error'
+              ? 'M32 16v20m0 10v1M32 6a26 26 0 1 0 .01 0'
+              : 'M32 9a23 23 0 1 0 .01 0M32 19v14l10 6',
+        );
+        el('privacy').textContent =
+          mode === 'linked'
+            ? 'You can unlink this device anytime in WhatsApp under Linked devices.'
+            : 'Keep this code private. Only scan it with your own phone.';
+      }
+      function retry() {
+        show(
+          'error',
+          'Trying again',
+          'We couldn’t connect',
+          'Check your internet connection. We’ll keep trying automatically.',
+          'Waiting for WhatsApp…',
+          'Try again',
+        );
+      }
+      async function refresh() {
+        clearTimeout(timer);
+        const current = ++attempt;
+        try {
+          const get = (url) =>
+            fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+          const response = await get('/status');
+          if (!response.ok) throw Error();
+          const { status } = await response.json();
+          const r = await get('/qr.png');
+          if (current !== attempt) return;
+          const problem = /failed|browser closed|monitoring error|speech stopped/i.test(status);
+          if (r.status === 204) {
+            waitingSince = Date.now();
+            const activity = /^Connected/i.test(status)
+              ? 'Call in progress'
+              : /^Incoming|^Answering/i.test(status)
+                ? 'Incoming call'
+                : /^Waiting for incoming/i.test(status)
+                  ? 'Ready for calls'
+                  : 'WhatsApp linked';
+            show(
+              'linked',
+              'Linked',
+              'You’re connected',
+              problem
+                ? 'Your phone is linked, but the assistant needs attention. Ask the person who set it up for help.'
+                : 'Your WhatsApp is linked to WhResponse. You can close this page.',
+              problem ? 'Calls unavailable' : activity,
+            );
+          } else if (r.status === 200 && r.headers.get('content-type')?.startsWith('image/png')) {
+            const url = URL.createObjectURL(await r.blob());
+            const image = new Image();
+            image.src = url;
+            try {
+              await image.decode();
+            } catch (e) {
+              URL.revokeObjectURL(url);
+              throw e;
+            }
+            if (current !== attempt) {
+              URL.revokeObjectURL(url);
+              return;
+            }
+            if (el('qr').src) URL.revokeObjectURL(el('qr').src);
+            el('qr').src = url;
+            waitingSince = Date.now();
+            show(
+              'scan',
+              'Ready to scan',
+              'Link WhatsApp',
+              matchMedia('(max-width:720px)').matches
+                ? 'Using this phone for WhatsApp? Open this page on a computer or another device first.'
+                : 'Use your phone to scan the code. It updates automatically.',
+              'Scan with WhatsApp',
+              'Scan later',
+            );
+          } else if ([404, 503].includes(r.status)) {
+            if (problem)
+              show(
+                'error',
+                'Setup paused',
+                'We couldn’t start',
+                'Ask the person who set up WhResponse to check the assistant.',
+                'We’ll keep checking.',
+                'Try again',
+              );
+            else if (Date.now() - waitingSince > 45000)
+              show(
+                'error',
+                'Still waiting',
+                'Taking longer than usual',
+                'If you just scanned the code, check Linked devices on your phone.',
+                'We’ll keep checking.',
+                'Check again',
+              );
+            else
+              show(
+                'waiting',
+                'Getting ready',
+                'Link WhatsApp',
+                'We’re checking whether your phone is already linked.',
+                'Checking WhatsApp…',
+                'Scan later',
+              );
+          } else retry();
+        } catch {
+          if (current === attempt) retry();
+        } finally {
+          if (current === attempt && !paused) timer = setTimeout(refresh, 3500);
+        }
+      }
+      el('action').onclick = () => {
+        if (['scan', 'waiting'].includes(document.body.dataset.mode)) {
+          paused = true;
+          attempt++;
+          clearTimeout(timer);
+          show(
+            'later',
+            'Paused',
+            'Scan when you’re ready',
+            'You can close this page and come back later. Your assistant needs a linked phone to answer calls.',
+            'The code is hidden.',
+            'Show code',
+          );
+        } else {
+          paused = false;
+          waitingSince = Date.now();
+          show(
+            'waiting',
+            'Getting ready',
+            'Link WhatsApp',
+            'We’re checking your connection.',
+            'Checking WhatsApp…',
+          );
+          refresh();
+        }
+      };
       refresh();
     </script>
   </body>
