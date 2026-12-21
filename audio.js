@@ -4,6 +4,7 @@ export async function transcribe({key,region,language='si-LK',source='wa_out.mon
  if(signal.aborted)return;
  const sdk=await import('microsoft-cognitiveservices-speech-sdk');
  const config=sdk.SpeechConfig.fromSubscription(key,region);
+ config.outputFormat=sdk.OutputFormat.Detailed;
  if(!bilingual) config.speechRecognitionLanguage=language;
  const stream=sdk.AudioInputStream.createPushStream(sdk.AudioStreamFormat.getWaveFormatPCM(16000,16,1));
  const input=sdk.AudioConfig.fromStreamInput(stream);
@@ -22,7 +23,13 @@ export async function transcribe({key,region,language='si-LK',source='wa_out.mon
  if(onPartial) recognizer.recognizing=(_,e)=>{
    if(!signal.aborted && e.result.text) onPartial(e.result.text);
  };
- recognizer.recognized=(_,e)=>{if(e.result.reason===sdk.ResultReason.RecognizedSpeech&&e.result.text)onText(e.result.text,bilingual ? sdk.AutoDetectSourceLanguageResult.fromResult(e.result).language : language);};
+ recognizer.recognized=(_,e)=>{
+   if(signal.aborted||e.result.reason!==sdk.ResultReason.RecognizedSpeech||!e.result.text)return;
+   let confidence;
+   try {confidence=JSON.parse(e.result.json||'{}').NBest?.[0]?.Confidence;} catch {}
+   const durationMs=Number(e.result.duration)/10000;
+   onText(e.result.text,bilingual ? sdk.AutoDetectSourceLanguageResult.fromResult(e.result).language : language,{confidence,durationMs});
+ };
  recognizer.canceled=(_,e)=>{if(e.reason===sdk.CancellationReason.Error)reject(Error(e.errorDetails));else resolve();};
  recognizer.sessionStopped=resolve;
  if(signal.aborted)resolve();else recognizer.startContinuousRecognitionAsync(()=>{},reject);
