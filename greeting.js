@@ -85,6 +85,7 @@ export async function handleSpeech({speech,greeting,signal,report,
   if (signal.aborted) return;
   report('Connected, listening for speech');
   const selectLanguage=languageSelector(speech?.language);
+  let hospitalLanguage;
   const route=failover(log);
   const azureAsk=ask||streamReply;
   let currentReply;
@@ -145,7 +146,9 @@ export async function handleSpeech({speech,greeting,signal,report,
         log('[USER]',text);
         emit('user',text);
         if (submit) {
-          const language=speech.bilingual?selectLanguage(text,detected):speech.language;
+          const language=ai?.clinic && speech.bilingual
+            ? (hospitalLanguage ||= selectLanguage(text,detected))
+            : speech.bilingual?selectLanguage(text,detected):speech.language;
           if (speech.bilingual) log('[Language]',detected||'unknown','→',language);
           void submit(text,language);
         }

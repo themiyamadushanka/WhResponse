@@ -42,11 +42,11 @@ export function channelSession(store,config,extract=interpret){
       const d=doctors.find(d=>d.id===state.doctor);
       return [say('ඩොක්ටර් '+d.si,'Dr '+d.name),spokenDate(state.date,si),spokenTime(state.time,si),state.name].join(', ');
     };
-    const done=()=>say('හරි, වෙලාව වෙන් කළා. ','Demo booking confirmed. ')+details()+'.';
+    const done=()=>say('ඔබගේ වෛද්‍ය හමුව සාර්ථකව වෙන් කර ඇත. ','Demo booking confirmed. ')+details()+say('. ඔබගේ වෙන් කිරීමේ අංකය ','. Your booking reference is ')+booked.ref+'.';
     if(booked)return done();
     const confirm=()=>{
       pending=true;heard=false;readback=turn;
-      return details()+say('. මේ වෙලාව වෙන් කරන්නද? ඔව් හෝ නැහැ කියන්න.','. Shall I book this? Please say yes or no.');
+      return details()+say('. මෙම වෛද්‍ය හමුව වෙන් කිරීම තහවුරු කරනවාද? කරුණාකර ඔව් හෝ නැහැ යනුවෙන් පිළිතුරු දෙන්න.','. Shall I book this? Please say yes or no.');
     };
     if(pending && yes.test(clean)){
       if(!heard)return confirm();
@@ -58,11 +58,11 @@ export function channelSession(store,config,extract=interpret){
         return done();
       }
       state.time=null;
-      return say('ඒ වෙලාව දැන් ගන්න බැහැ. වෙන වෙලාවක් කියන්න.','That time is no longer available. Please choose another.');
+      return say('එම වේලාව දැන් ලබා ගත නොහැක. කරුණාකර වෙනත් වේලාවක් තෝරන්න.','That time is no longer available. Please choose another.');
     }
     if(/^(no|no thanks|cancel|නෑ|නැහැ|එපා)$/iu.test(clean)){
       pending=heard=false;state={};
-      return say('හරි, වෙන් කළේ නැහැ.','Okay, nothing was booked.');
+      return say('ඔබගේ ඉල්ලීම අනුව වෙන් කිරීම සිදු කර නැත.','Okay, nothing was booked.');
     }
     const dates=store.dates();
     const wasPending=pending;
@@ -73,16 +73,16 @@ export function channelSession(store,config,extract=interpret){
     } catch(error){
       signal.throwIfAborted();
       console.error('[Clinic] Language service failed',error.message);
-      return say('සමාවෙන්න, ආයෙත් කියනවද?', 'Sorry, could you say that again?');
+      return say('සමාවන්න. කරුණාකර නැවත පවසන්න.', 'Sorry, could you say that again?');
     }
     signal.throwIfAborted();
     if(input.intent==='repeat' && wasPending)return confirm();
     if(input.intent==='cancel'){
-      state={};return say('හරි, වෙන් කළේ නැහැ.','Okay, nothing was booked.');
+      state={};return say('ඔබගේ ඉල්ලීම අනුව වෙන් කිරීම සිදු කර නැත.','Okay, nothing was booked.');
     }
     if(input.intent==='list'||input.doctor==='unknown'){
       state={};
-      return doctors.map(d=>say(d.specialty+' සඳහා '+d.si,d.name+' for '+d.field)).join('. ')+say('. කවුද හමුවෙන්න ඕනේ?','. Which doctor would you like?');
+      return doctors.map(d=>say(d.specialty+' සඳහා '+d.si,d.name+' for '+d.field)).join('. ')+say('. ඔබ හමුවීමට කැමති වෛද්‍යවරයා කවුද?','. Which doctor would you like?');
     }
     if(input.intent==='next'){
       const id=input.doctor||state.doctor;
@@ -96,23 +96,23 @@ export function channelSession(store,config,extract=interpret){
       state.name=input.name.trim();
     }
     const doc=doctors.find(d=>d.id===state.doctor);
-    if(!doc)return say('කාවද චැනල් කරන්න ඕනේ? ඩොක්ටර් මායා, කමල්, නැත්නම් නිලූ?','Who would you like to see, Dr Maya, Dr Kamal or Dr Nilu?');
-    if(!state.date)return say('කවදාටද ඕනේ? අදද, හෙටද?','Which day would you like?');
+    if(!doc)return say('ඔබ හමුවීමට කැමති වෛද්‍යවරයා කවුද? වෛද්‍ය මායා, කමල් හෝ නිලූ?','Who would you like to see, Dr Maya, Dr Kamal or Dr Nilu?');
+    if(!state.date)return say('ඔබ කැමති දිනය කුමක්ද?','Which day would you like?');
     if(!dates.includes(state.date)){
       state.date=state.time=null;
-      return say('අද ඉඳලා දවස් දාහතරක් ඇතුළත දිනයක් කියන්න.','Please pick a date in the next fourteen days, including today.');
+      return say('කරුණාකර අද සිට දින දාහතරක් ඇතුළත දිනයක් තෝරන්න.','Please pick a date in the next fourteen days, including today.');
     }
     const label=say('ඩොක්ටර් '+doc.si,'Dr '+doc.name)+', '+spokenDate(state.date,si);
     const free=hours.filter(t=>store.slot(doc.id,state.date,t)?.free);
     state.offered=free;
     const unavailable=state.time && !free.includes(state.time);
     if(unavailable)state.time=null;
-    if(!free.length)return label+say('. ඒ දවසට වෙලාවක් නැහැ. වෙන දිනයක් කියන්න.','. No times left. Say next day to check again.');
+    if(!free.length)return label+say('. එම දිනයේ වෙන් කළ හැකි වේලාවන් නොමැත. කරුණාකර වෙනත් දිනයක් තෝරන්න.','. No times left. Say next day to check again.');
     if(!state.time){
       const times=free.map(t=>spokenTime(t,si)).join(', ');
-      return (unavailable?say('ඒ වෙලාව ගන්න බැහැ. ','That time is unavailable. '):'')+label+say(' නිදහස් වෙලාවල්, ',' has openings at ')+times+say('. කීයටද ඕනේ?','. Which time suits you?');
+      return (unavailable?say('එම වේලාව ලබා ගත නොහැක. ','That time is unavailable. '):'')+label+say(' වෙන් කළ හැකි වේලාවන් වන්නේ, ',' has openings at ')+times+say('. ඔබට පහසු වේලාව කුමක්ද?','. Which time suits you?');
     }
-    if(!state.name)return label+', '+spokenTime(state.time,si)+say('ට ඉඩ තියෙනවා. කාගේ නමටද වෙන් කරන්න ඕනේ?',' is free. What first name should I use for the booking?');
+    if(!state.name)return label+', '+spokenTime(state.time,si)+say('ට වෙන් කළ හැකියි. කරුණාකර රෝගියාගේ නම පවසන්න.',' is free. What first name should I use for the booking?');
     return confirm();
   }
   return {answer,playing,played,stopped,confirming,received};

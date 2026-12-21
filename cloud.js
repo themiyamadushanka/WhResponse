@@ -96,7 +96,11 @@ if(process.env.AUTO_ANSWER==='1'){
   if (process.env.GREET==='1') {
     if (!speech) throw Error('Set TRANSCRIBE=1 with GREET=1');
     report('Preparing spoken greeting');
-    greeting=await synthesizeGreeting(speech,greetingOptions(speech.language));
+    if (ai?.clinic && speech.bilingual) {
+      const english=await synthesizeGreeting(speech,{voice:'en-US-JennyNeural',text:'Welcome to our hospital appointment service. To continue in English, please speak in English.'});
+      const sinhala=await synthesizeGreeting(speech,{voice:'si-LK-ThiliniNeural',text:'සිංහල භාෂාවෙන් සේවාව ලබා ගැනීමට කරුණාකර සිංහලෙන් කතා කරන්න.'});
+      greeting=Buffer.concat([english,Buffer.alloc(6400),sinhala]);
+    } else greeting=await synthesizeGreeting(speech,greetingOptions(speech.language));
     console.log('[TTS] Greeting ready');
     if (process.env.SPEECH_SETTINGS_MODE==='save') {
       await speechSettings().save(speech);
