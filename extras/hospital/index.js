@@ -7,13 +7,13 @@ export async function welcome(speech, synthesizeGreeting) {
     voice: 'en-US-JennyNeural',
     text:
       process.env.HOSPITAL_GREETING_EN ||
-      'Hello, I’m the automated booking assistant. Which doctor would you like to see?',
+      'Welcome to our hospital appointment service. To continue in English, please speak in English.',
   });
   const sinhala = await synthesizeGreeting(speech, {
     voice: 'si-LK-ThiliniNeural',
     text:
       process.env.HOSPITAL_GREETING_SI ||
-      'ආයුබෝවන්! සිංහලෙන් හෝ ඉංග්‍රීසියෙන් ඩොක්ටර්ගේ නම කියන්න.',
+      'සිංහල භාෂාවෙන් සේවාව ලබා ගැනීමට කරුණාකර සිංහලෙන් කතා කරන්න.',
   });
   return Buffer.concat([english, Buffer.alloc(6400), sinhala]);
 }

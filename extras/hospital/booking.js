@@ -166,7 +166,15 @@ export function channelSession(store, config, extract = interpret, render = natu
       }
       if (state.doctor && /^(?:(?:the )?day after tomorrow|අනිද්දා|අනිද්දට)$/u.test(words))
         input = { date: dates[2] };
-      const candidate = !state.doctor && possibleDoctor(words);
+      // A clear name answers the doctor question directly, even after a misheard name.
+      if (!state.doctor) {
+        const name = words.replace(/^(?:dr|doctor|ඩොක්ටර්|වෛද්‍ය) /u, '').replace(/ please$/, '');
+        const matches = doctors.filter(d =>
+          [d.name.toLowerCase(), d.si].some(full => full === name || full.split(' ')[0] === name)
+        );
+        if (matches.length === 1) input = { doctor: matches[0].id };
+      }
+      const candidate = !input && !state.doctor && possibleDoctor(words);
       const choosing = state.doctor && state.date && !state.time;
       if (candidate) {
         suggestion = { doctor: candidate.id };

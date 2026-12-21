@@ -282,3 +282,16 @@ test('a caller can repeat or correct a proposed doctor in either language', asyn
   await si.answer('නීරු ප්‍රනාන්දු', 'si-LK', signal);
   assert.match(await si.answer('ඔව්, ඔව්.', 'si-LK', signal), /නිලූ.*කවදාටද/);
 });
+
+test('a clear doctor name goes straight to the date even after a misheard name', async t => {
+  const { store } = fixture(t);
+  for (const name of ['Nilu Fernando', 'Dr. Nilu Fernando, please.', 'Nilu']) {
+    const call = channelSession(store, {}, () => ({intent:'list'}));
+    const ask = text => call.answer(text, 'en-US', signal);
+    await ask('English');
+    if (name === 'Nilu') await ask('Amnil Fernando');
+    assert.match(await ask(name), /^Which day.*Nilu Fernando/);
+  }
+  const call = channelSession(store, {}, () => ({}));
+  assert.match(await call.answer('නිලූ ප්‍රනාන්දු', 'si-LK', signal), /නිලූ.*කවදාටද/);
+});
