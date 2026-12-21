@@ -164,15 +164,18 @@ export async function handleSpeech({
   ringStart,
   log = console.log,
 }) {
-  if (greeting) {
+  const earlyListen = greeting && ai?.clinic && speech?.bilingual;
+  const welcome = new AbortController();
+  async function greet(signal) {
     report('Connected, playing greeting');
     await delay(settleMs, undefined, { signal });
     if (ringStart != null)
       log('[TIMING] detected-to-playback-request-ms', Math.round(performance.now() - ringStart));
     await play(greeting, signal);
   }
+  if (greeting && !earlyListen) await greet(signal);
   if (signal.aborted) return;
-  report('Connected, listening for speech');
+  if (!earlyListen) report('Connected, listening for speech');
   const selectLanguage = languageSelector(speech?.language);
   const route = failover(log);
   const azureAsk = ask || streamReply;
@@ -231,7 +234,16 @@ export async function handleSpeech({
       currentReply.abort();
   }
   const booking = ai?.clinic ? await import('../extras/hospital/booking.js') : null;
-  const clinic = booking?.channelSession(ai.clinic, ai);
+  let replyLocale;
+  const clinic = booking?.channelSession(ai.clinic, {
+    ...ai,
+    onLanguage: speech?.bilingual
+      ? (locale) => {
+          replyLocale = selectLanguage(locale === 'si-LK' ? 'Sinhala' : 'English', locale);
+          log('[Language] Caller selected', replyLocale);
+        }
+      : undefined,
+  });
   const submit =
     ai &&
     conversation({
@@ -242,6 +254,7 @@ export async function handleSpeech({
       log,
       emit,
       ask: async (config, messages, signal, delta, language) => {
+        replyLocale = undefined;
         replyTurn = callerTurn;
         replyStart = turnStart;
         if (clinic) return clinic.answer(messages.at(-1).content, language, signal);
@@ -269,6 +282,7 @@ export async function handleSpeech({
       speak: async (text, language) => {
         // The caller may have answered while the previous intent was being parsed.
         if (replyTurn !== callerTurn && clinic?.superseded()) return true;
+        language = replyLocale || language;
         lastSpoken = text;
         lastLocale = language;
         return speakReply(text, language);
@@ -346,7 +360,19 @@ export async function handleSpeech({
   if (clinic) {
     lastLocale = speech.language;
     lastSpoken = lastLocale === 'si-LK' ? 'ඔබට සහාය වන්නේ කෙසේද?' : 'How can I help you?';
-    armIdle();
+    if (!earlyListen) armIdle();
+  }
+  if (earlyListen) {
+    void greet(AbortSignal.any([signal, welcome.signal]))
+      .catch((error) => {
+        if (!signal.aborted && !welcome.signal.aborted)
+          log('[CALL] Greeting failed', error.message);
+      })
+      .finally(() => {
+        if (signal.aborted || callerTurn) return;
+        report('Connected, listening for speech');
+        armIdle();
+      });
   }
   await keepListening({
     signal,
@@ -354,10 +380,13 @@ export async function handleSpeech({
       recognize({
         ...speech,
         signal,
-        phrases: booking?.clinicPhrases || [],
+        phrases: booking
+          ? [...booking.clinicPhrases, 'Sinhala', 'English', 'සිංහල', 'ඉංග්‍රීසි']
+          : [],
         onPartial: ai
           ? (text) => {
               if (!signal.aborted) {
+                if (earlyListen && text.trim()) welcome.abort();
                 interrupt(text);
                 emit('partial', text);
               }
@@ -365,6 +394,10 @@ export async function handleSpeech({
           : undefined,
         onText: (text, detected) => {
           if (signal.aborted || !text.trim()) return;
+          if (earlyListen && !callerTurn) {
+            welcome.abort();
+            report('Connected, listening for speech');
+          }
           clearIdle();
           turnStart = performance.now();
           callerTurn++;

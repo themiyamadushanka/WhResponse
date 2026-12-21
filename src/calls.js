@@ -99,20 +99,21 @@ export async function monitorCalls(
       }
       report('Answering incoming call');
       await page.bringToFront();
-      const target = await answer.evaluate(
-        (el) => {
-          const r = el.getBoundingClientRect();
-          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-          return {
-            native: el.matches('button,input[type=button]'),
-            disabled: !!el.closest(':disabled,[aria-disabled="true"],[inert]'),
-            covered: !el.contains(hit),
-            modal: !!document.querySelector('dialog[open],[aria-modal=true]'),
-          };
-        },
-        undefined,
-        { timeout: 1500 },
-      );
+      // Snapshot the live matches. A transient prompt can disappear between
+      // detection and inspection, so retry on the next tick without auto-wait.
+      const target = await answer.evaluateAll((matches) => {
+        if (matches.length !== 1) return null;
+        const [el] = matches;
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return {
+          native: el.matches('button,input[type=button]'),
+          disabled: !!el.closest(':disabled,[aria-disabled="true"],[inert]'),
+          covered: !el.contains(hit),
+          modal: !!document.querySelector('dialog[open],[aria-modal=true]'),
+        };
+      });
+      if (!target) continue;
       console.log('[INPUT]', JSON.stringify(target));
       if (target.disabled || target.covered) {
         report('Answer disabled or covered, waiting for prompt');

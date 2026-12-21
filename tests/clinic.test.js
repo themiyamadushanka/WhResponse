@@ -666,3 +666,59 @@ test('Gemini text is optional and Azure receives the original transcript on fail
   assert.equal(requests[1].body.messages.at(-1).content, transcript);
   assert.equal(requests[1].body.messages.at(-2).content, requests[0].body.context);
 });
+
+test(
+  'a Sinhala choice during the welcome interrupts English and stays selected',
+  { timeout: 4000 },
+  async (t) => {
+    const { handleSpeech } = await import('../src/greeting.js');
+    const { store } = fixture(t);
+    const c = new AbortController();
+    let handlers,
+      stopped = false;
+    const voices = [];
+    const choices = [{ intent: 'switch', requestedLanguage: 'si-LK' }, mayaDays];
+    t.mock.method(globalThis, 'fetch', async () => {
+      const event = {
+        choices: [{ finish_reason: 'stop', delta: { content: JSON.stringify(choices.shift()) } }],
+      };
+      return new Response('data: ' + JSON.stringify(event) + '\n\ndata: [DONE]\n');
+    });
+    await handleSpeech({
+      ai: { clinic: store },
+      speech: { language: 'si-LK', bilingual: true },
+      greeting: 'welcome',
+      settleMs: 5,
+      signal: c.signal,
+      log: () => {},
+      report: () => {},
+      recognize: async (callbacks) => {
+        handlers = callbacks;
+        await once(c.signal, 'abort');
+      },
+      synthesize: async (_, opts) => opts,
+      play: async (audio, signal) => {
+        if (audio === 'welcome') {
+          handlers.onPartial('සිංහල');
+          stopped = signal.aborted;
+          handlers.onText('සිංහල', 'en-US');
+          signal.throwIfAborted();
+        }
+        voices.push(audio);
+        if (voices.length === 1) setImmediate(() => handlers.onText('Doctor Maya', 'en-US'));
+        else c.abort();
+      },
+    });
+    assert.ok(stopped);
+    assert.match(voices[0].text, /සිංහලෙන්/);
+    assert.match(voices[1].text, /මායා/);
+    assert.ok(voices.every((v) => v.voice.startsWith('si-LK')));
+  },
+);
+
+test('a repeated Sinhala date prompt offers real dates instead', async (t) => {
+  const { store } = fixture(t);
+  const call = channelSession(store, {}, intents({ doctor: 'maya' }, 'unknown'));
+  assert.match(await call.answer('මායා', 'si-LK', signal), /කවදාටද/);
+  assert.match(await call.answer('කියන්න', 'si-LK', signal), /මායා.*අද.*හෙට/);
+});

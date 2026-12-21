@@ -8,15 +8,15 @@ export async function welcome(speech, synthesizeGreeting) {
       voice: 'en-US-JennyNeural',
       text:
         process.env.HOSPITAL_GREETING_EN ||
-        'Welcome to our hospital appointment service. To continue in English, please speak in English.',
+        'Welcome. For English, say English.',
     }),
     synthesizeGreeting(speech, {
       voice: 'si-LK-ThiliniNeural',
       text:
         process.env.HOSPITAL_GREETING_SI ||
-        'සිංහල භාෂාවෙන් සේවාව ලබා ගැනීමට කරුණාකර සිංහලෙන් කතා කරන්න.',
+        'ආයුබෝවන්! සිංහලෙන් කතා කරන්න, සිංහල කියන්න.',
     }),
   ]);
-  const combine = (part) => Buffer.concat([first, Buffer.alloc(6400), part]);
+  const combine = (part) => Buffer.concat([part, Buffer.alloc(6400), first]);
   return typeof sinhala === 'function' ? () => combine(sinhala()) : combine(sinhala);
 }

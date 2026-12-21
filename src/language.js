@@ -42,8 +42,8 @@ export function languageSelector(initial = 'si-LK') {
     }
     if (pinned) return pinned;
     if (!/\p{L}/u.test(t)) return initial;
-    if (detected === 'si-LK' || detected === 'en-US') pinned = detected;
-    else if (/[\u0d80-\u0dff]/.test(t)) pinned = 'si-LK';
+    if (/[\u0d80-\u0dff]/.test(t)) pinned = 'si-LK';
+    else if (detected === 'si-LK' || detected === 'en-US') pinned = detected;
     else if (/[a-z]{2}/.test(t)) pinned = 'en-US';
     return pinned || initial;
   };
