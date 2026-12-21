@@ -722,3 +722,18 @@ test('a repeated Sinhala date prompt offers real dates instead', async (t) => {
   assert.match(await call.answer('මායා', 'si-LK', signal), /කවදාටද/);
   assert.match(await call.answer('කියන්න', 'si-LK', signal), /මායා.*අද.*හෙට/);
 });
+
+test('public doctor prompts use Gemini even with a private patient name and never revive an old slot', async t=>{
+  const {store}=fixture(t);
+  const model=intents({...request,doctor:'kamal'},'list','list',{intent:'unknown',doctor:'kamal'},{doctor:'maya'});
+  const call=channelSession(store,{},model);
+  const ask=text=>call.answer(text,'si-LK',signal);
+  assert.equal(call.reusable(await ask('Nimal')),false);
+  for(const text of ['ලැයිස්තුව','ලැයිස්තුව','I have it.','මායා']){
+    const reply=await ask(text);
+    assert.ok(call.reusable(reply));
+    assert.doesNotMatch(reply,/Nimal/);
+    if(text==='I have it.') assert.doesNotMatch(reply,/කමල්/);
+    if(text==='මායා') assert.match(reply,/මායා.*කවදාටද/);
+  }
+});

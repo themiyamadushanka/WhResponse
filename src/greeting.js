@@ -311,6 +311,7 @@ export async function handleSpeech({
           ? await remoteSinhalaTts(text, playback, idlePrompt ? undefined : replyStart)
           : null;
       playback.throwIfAborted();
+      if (usePool && !pooled) log('[TTS] Fallback reason', reusable ? 'Gemini unavailable or late' : 'private or unlisted prompt');
       if (usePool)
         log(
           '[TTS]',

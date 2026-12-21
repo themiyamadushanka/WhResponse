@@ -98,10 +98,14 @@ export const clinicPhrases = [
   'හෙට',
   'චැනල් කරන්න',
 ];
+const clarifyDoctor = 'ඩොක්ටර්ගේ නම හෝ විශේෂඥ අංශය කියන්න පුළුවන්ද?';
+const missedDoctor = 'සමාවෙන්න, නම පැහැදිලිව ඇහුණේ නැහැ. ඩොක්ටර්ගේ නම හෙමින් කියන්න පුළුවන්ද?';
 export const commonQuestions = [
   'ඔබට හමුවෙන්න ඕනේ මොන ඩොක්ටර්ද?',
   'රෝගියාගේ නම කියන්න පුළුවන්ද?',
   doctors.map((d) => d.si).join(', ') + '. කාවද හමුවෙන්න ඕනේ?',
+  clarifyDoctor, missedDoctor,
+  ...doctors.map(d => 'ඩොක්ටර් ' + d.si + ' හමුවෙන්න කවදාටද ඕනේ?'),
 ];
 
 export function channelSession(store, config, extract = interpret, render = naturalReply) {
@@ -198,18 +202,15 @@ export function channelSession(store, config, extract = interpret, render = natu
           reply = say('මේ වෙලාවල් අතරින් ඔබට පහසු කීයටද?', 'Which of those times works for you?');
         if (action === 'doctor')
           reply = say(
-            'ඩොක්ටර්ගේ නම හෝ විශේෂඥ අංශය කියන්න පුළුවන්ද?',
+            clarifyDoctor,
             'Could you tell me the doctor’s name or specialty?',
           );
       }
       // Only fixed prompts composed of public schedule facts may leave for Render.
       if (
         si &&
-        !state.name &&
-        input.intent !== 'repeat' &&
-        !pending &&
-        !booked &&
-        action !== 'confirm'
+        (commonQuestions.includes(reply) ||
+          (!state.name && input.intent !== 'repeat' && !pending && !booked && action !== 'confirm'))
       )
         shareable = reply;
       lastAction = action;
@@ -323,6 +324,8 @@ export function channelSession(store, config, extract = interpret, render = natu
         say('රෝගියාගේ නම කියන්න පුළුවන්ද?', 'May I have the patient’s name, please?'),
       );
     }
+    if (!booked && !pending && input.intent === 'unknown' && lastAction === 'doctor')
+      return fixed('doctor',say(missedDoctor,'Sorry, could you say the doctor’s name slowly?'));
     if (input.intent === 'finish') {
       const reply = farewell(locale);
       if (si) shareable = reply;
@@ -495,7 +498,12 @@ export function channelSession(store, config, extract = interpret, render = natu
         doctors.map((d) => (si ? d.si : d.name)).join(', ') +
           say('. කාවද හමුවෙන්න ඕනේ?', '. Which doctor would you like to see?'),
       );
-    if (input.intent === 'list') return doctorList();
+    if (input.intent === 'list') {
+      // Returning to the catalog discards the previous slot and doctor.
+      state = {name: state.name};
+      offeredDays = [];
+      return doctorList();
+    }
     if (input.intent === 'next') {
       const id = input.doctor || state.doctor;
       input.date =
