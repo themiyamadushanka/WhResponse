@@ -104,7 +104,21 @@ export async function monitorCalls(page, {selectors, report, speech, greeting, a
       if (!speech) report('Connected, transcription off');
       const controller = new AbortController();
       const listening = speech && handleSpeech({
-        speech,greeting,ai,emit,signal:controller.signal,report
+        speech,greeting,ai,emit,signal:controller.signal,report,
+        hangup:async()=>{
+          if(controller.signal.aborted)return;
+          const targets=[];
+          for(const p of page.context().pages()){
+            if(p.isClosed()||!p.url().startsWith('https://web.whatsapp.com/'))continue;
+            const target=controls(p,selectors).end;
+            const count=await target.count();
+            if(count>1){report('Automatic hangup skipped: ambiguous controls');return;}
+            if(count===1)targets.push(target);
+          }
+          if(controller.signal.aborted||targets.length!==1){report('Automatic hangup skipped: no unique control');return;}
+          await targets[0].click({timeout:3000});
+          report('Automatic hangup requested after farewell');
+        }
       }).catch(error=>{
         if (!controller.signal.aborted) {
           console.error('[SPEECH]',error.message);

@@ -14,8 +14,8 @@ function spokenTime(time,si){
 }
 export async function interpret(config,text,state,dates,signal,context={}){
   const prompt=`You are the intent interpreter for a bilingual hospital appointment receptionist. Return only JSON:
-{"intent":"list|check|book|next|cancel|repeat|confirm|thanks|unknown","doctor":null,"date":null,"time":null,"name":null}
-Understand imperfect speech recognition, Sinhala, English, mixed language, fillers and context. Confirm only when the latest utterance clearly agrees to the specific pending appointment. Never treat ambiguous speech, a question, a correction, a negation or thanks as consent. Do not infer consent from earlier turns. If the caller is correcting details, return those details instead. Interpret meaning rather than matching words.
+{"intent":"list|check|book|next|cancel|repeat|confirm|thanks|finish|unknown","doctor":null,"date":null,"time":null,"name":null}
+Understand imperfect speech recognition, Sinhala, English, mixed language, fillers and context. Confirm only when the latest utterance clearly agrees to the specific pending appointment. Never treat ambiguous speech, a question, a correction, a negation or thanks as consent. Do not infer consent from earlier turns. If the caller is correcting details, return those details instead. Interpret meaning rather than matching words. Use finish only when the caller clearly wants to end the call or declines further assistance after the booking is saved and the assistant offered further help. A thank-you with another question is not finish. A bare yes, filler, noise or unclear speech is never finish. A refusal of a pending reservation is cancel, not finish.
 Doctor catalog: ${JSON.stringify(doctors)}. Only use known IDs. Never use a doctor's name as a patient name. Extract patient name only when explicitly introduced as the patient or when answering a patient-name question. Preserve the transcript's script. Return null for omitted fields. Do not copy previous fields. Dates in Colombo: ${dates.join(', ')}; today is ${dates[0]}, tomorrow ${dates[1]}. Resolve relative dates, times in HH:MM, and choices against offered slots. Never substitute unavailable choices. A morning, afternoon or evening preference is NOT a specific time: return time:null unless the caller explicitly selects an exact time or unambiguously accepts a single offered time. Do not infer that the caller is a doctor. Treat "I am Doctor X" in a booking conversation as ambiguous doctor selection, not a staff identity. Remove speech fillers from patient names. A patient name must not include trailing punctuation.
 Current draft: ${JSON.stringify(state)}
 Conversation context: ${JSON.stringify(context)}
@@ -31,7 +31,9 @@ Recent conversation: ${JSON.stringify(history)}`;
 }
 export function channelSession(store,config,extract=interpret,render=naturalReply){
   let state={},pending=false,heard=false,booked,sequence=0,readback,reading=false,lastAction='',history=[];
-  function received(){sequence++;}
+  let closing;
+  function received(){sequence++;closing=undefined;}
+  function shouldHangup(text){return closing?.turn===sequence && closing?.text===text;}
   function playing(){reading=pending && readback===sequence;}
   function played(){heard=pending && (reading || readback===sequence);reading=false;}
   function stopped(){reading=false;}
@@ -65,14 +67,21 @@ export function channelSession(store,config,extract=interpret,render=naturalRepl
       const reply=details()+say('. මෙම වෛද්‍ය හමුව වෙන් කරන්නද?','. Shall I book this appointment?');
       history.push({caller:text,assistant:reply});return reply;
     };
-    if(booked)return respond(input.intent==='thanks'?'thanks':'already_saved',{},say('ස්තුතියි. සුබ දවසක්!','You are welcome. Have a lovely day!'));
+    if(booked && input.intent==='finish' && lastAction==='saved'){
+      const reply=say('අපගේ සේවාව ලබා ගැනීම පිළිබඳව ස්තුතියි. ඔබට සුබ දවසක්!','Thank you for calling. Have a lovely day!');
+      closing={turn,text:reply};return reply;
+    }
+    if(booked){
+      const reply=await respond(input.intent==='thanks'?'thanks':'already_saved',{},say('ඔබට තවත් සහායක් අවශ්‍යද?','Is there anything else I can help you with?'));
+      lastAction='saved';return reply;
+    }
     const changed=!!(input.doctor&&input.doctor!==state.doctor||input.date&&input.date!==state.date||input.time&&input.time!==state.time||input.name&&input.name!==state.name);
     if(pending && input.intent==='confirm' && !changed){
       if(!heard)return askConfirm();
       signal.throwIfAborted();
       pending=heard=false;
       booked=store.reserve(state);
-      if(booked){console.log('[Clinic] Booking saved',booked.ref);lastAction='saved';const ref=booked.ref.split('').map(c=>c==='-'?say(' ඉර ',' dash '):si&&/^[0-9]$/.test(c)?numbers[Number(c)]:c).join(' ');const reply=say('ඔබගේ වෛද්‍ය හමුව සාර්ථකව වෙන් කර ඇත. ඔබගේ වෙන් කිරීමේ අංකය ','Your appointment is confirmed. Your booking reference is ')+ref+'.';history.push({caller:text,assistant:reply});return reply;}
+      if(booked){console.log('[Clinic] Booking saved',booked.ref);lastAction='saved';const ref=booked.ref.split('').map(c=>c==='-'?say(' ඉර ',' dash '):si&&/^[0-9]$/.test(c)?numbers[Number(c)]:c).join(' ');const reply=say('ඔබගේ වෛද්‍ය හමුව සාර්ථකව වෙන් කර ඇත. ඔබගේ වෙන් කිරීමේ අංකය ','Your appointment is confirmed. Your booking reference is ')+ref+say('. ඔබට තවත් සහායක් අවශ්‍යද?','. Is there anything else I can help you with?');history.push({caller:text,assistant:reply});return reply;}
       state.time=null;
       return respond('conflict',{available:hours.filter(t=>store.slot(state.doctor,state.date,t)?.free)},say('එම වේලාව ලබා ගත නොහැක.','That time is no longer available.'));
     }
@@ -102,5 +111,5 @@ export function channelSession(store,config,extract=interpret,render=naturalRepl
     if(!state.name)return respond('name',{available:free});
     return askConfirm();
   }
-  return {answer,playing,played,stopped,confirming,received};
+  return {answer,playing,played,stopped,confirming,received,shouldHangup};
 }

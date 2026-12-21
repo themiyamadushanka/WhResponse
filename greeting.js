@@ -75,7 +75,7 @@ export function playGreeting(audio,signal) {
 }
 
 export async function handleSpeech({speech,greeting,signal,report,
-  ai,emit=()=>{},ask,synthesize=synthesizeGreeting,
+  ai,emit=()=>{},ask,hangup,synthesize=synthesizeGreeting,
   play=playGreeting,recognize=transcribe,settleMs=800,log=console.log}) {
   if (greeting) {
     report('Connected, playing greeting');
@@ -137,6 +137,10 @@ export async function handleSpeech({speech,greeting,signal,report,
         clinic?.playing();
         await play(pcm,playback);
         clinic?.played();
+        if(hangup && clinic?.shouldHangup(text) && process.env.AUTO_HANGUP!=='0'){
+          await delay(500,undefined,{signal:playback});
+          if(clinic.shouldHangup(text)) await hangup();
+        }
         return false;
       } catch(error) {
         if (!turn.signal.aborted || signal.aborted) throw error;
