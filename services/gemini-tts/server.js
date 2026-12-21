@@ -79,6 +79,16 @@ const server = createServer(async (req, res) => {
         }),
       },
     );
+    if (upstream.status === 429) {
+      const retryAfter = upstream.headers.get('retry-after');
+      const details = await upstream.json().catch(() => null);
+      const delay = details?.error?.details?.find(detail =>
+        detail['@type'] === 'type.googleapis.com/google.rpc.RetryInfo')?.retryDelay;
+      if (retryAfter) res.setHeader('Retry-After', retryAfter);
+      else if (typeof delay === 'string' && /^\d+(?:\.\d+)?s$/.test(delay))
+        res.setHeader('Retry-After', String(Math.ceil(parseFloat(delay))));
+      return json(res, 429, 'gemini_rate_limited');
+    }
     if (!upstream.ok) {
       await upstream.body?.cancel();
       return json(res, 502, 'gemini_http_' + upstream.status);
