@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 
 const { GEMINI_API_KEY, TTS_BEARER_TOKEN, PORT = '10000',
   GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts' } = process.env;
@@ -54,6 +54,10 @@ const browserPage = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><m
 
 import { models, speechBody, readSpeech } from './stream.js';
 const active = new Map();
+// Optional digest lets clients detect a truncated stream even behind HTTP proxies.
+function finish(client, audio) {
+  client.end(client.digest ? createHash('sha256').update(audio).digest() : undefined);
+}
 const server = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (['GET', 'HEAD'].includes(req.method) && req.url === '/') {
@@ -90,13 +94,18 @@ const server = createServer(async (req, res) => {
   if (stream && !models.includes(model)) return json(res, 400, 'unsupported_model');
   const id = JSON.stringify([stream ? model : GEMINI_TTS_MODEL, text]);
   const type = stream ? 'audio/pcm;rate=24000;channels=1;format=s16le' : 'audio/wav';
+  if (stream && req.headers['x-tts-integrity'] === 'sha256') {
+    res.digest = true;
+    res.setHeader('X-TTS-Integrity', 'sha256');
+  }
   const cached = cache.get(id);
   if (cached) {
     cache.delete(id);
     if (cached.expires > Date.now()) {
       cache.set(id, cached);
       res.writeHead(200, { 'Content-Type': type, 'X-TTS-Cache': 'HIT' });
-      return res.end(cached.audio);
+      res.write(cached.audio);
+      return finish(res, cached.audio);
     }
     cacheBytes -= cached.audio.length;
   }
@@ -195,9 +204,10 @@ const server = createServer(async (req, res) => {
     if (!pcm.length || pcm.length % 2) return fail(502, 'gemini_audio_invalid');
     publish(wav(pcm));
     }
-    remember(id, Buffer.concat(audioChunks));
+    const output = Buffer.concat(audioChunks);
+    remember(id, output);
     console.log('[TTS] Gemini synthesis ms', Math.round(performance.now() - start));
-    for (const client of clients) client.end();
+    for (const client of clients) finish(client, output);
   } catch (error) {
     console.warn('[TTS] Request failed', error.name);
     fail(error.name === 'TimeoutError' ? 504 : 502, 'gemini_request_failed');

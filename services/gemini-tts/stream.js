@@ -23,9 +23,8 @@ export async function readSpeech(body, push) {
       const raw = line.slice(5).trim();
       if (!raw || raw === '[DONE]') continue;
       const { event_type, delta, interaction, error } = JSON.parse(raw);
-      if (event_type !== 'step.delta') console.log('[TTS] Event', event_type, interaction?.status);
       if (error || event_type === 'error') throw Error('Synthesis failed');
-      if (event_type === 'interaction.complete') {
+      if (event_type === 'interaction.completed') {
         complete = interaction?.status === 'completed';
       }
       if (event_type !== 'step.delta' || delta?.type !== 'audio' || !delta.data) continue;
