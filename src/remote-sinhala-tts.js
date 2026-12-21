@@ -16,8 +16,8 @@ export function hasSinhalaTts() {
 export function warmSinhala(text) {
   return service?.warm(text);
 }
-export function remoteSinhalaTts(text, signal) {
-  return service?.speak(text, signal);
+export function remoteSinhalaTts(text, signal, turnStart) {
+  return service?.speak(text, signal, turnStart);
 }
 
 function deferred() {
@@ -65,7 +65,7 @@ export function createSpeechPool(
   {
     request = fetch,
     model = process.env.SINHALA_MODEL || 'gemini-3.8-flash-lite-tts',
-    wait = Number(process.env.SINHALA_WAIT_MS || 650),
+    wait = Number(process.env.SINHALA_WAIT_MS || 2500),
     dir = join(process.env.TTS_CACHE_DIR || join(homedir(), '.cache', 'whresponse'), 'sinhala-v2'),
   } = {},
 ) {
@@ -118,7 +118,7 @@ export function createSpeechPool(
       tail = bytes.subarray(end);
       if (!end) continue;
       size += end;
-      if (size > 8388608) throw Error('Oversized audio');
+      if (size > 4 * 1024 * 1024) throw Error('Oversized audio');
       track.append(bytes.subarray(0, end));
       if (size >= 9600 && !job.playable) {
         job.playable = true;
@@ -189,19 +189,21 @@ export function createSpeechPool(
     const job = await lookup(text, false);
     return job?.pcm || job?.complete.promise;
   }
-  async function speak(text, signal) {
+  async function speak(text, signal, turnStart = performance.now()) {
     signal?.throwIfAborted();
+    // A slow LLM consumes the same budget. Local clips still win after expiry.
+    const job = await lookup(text, true);
+    signal?.throwIfAborted();
+    if (job?.pcm) return job;
+    if (!job || Date.now() < blockedUntil) return null;
+    const remaining = wait - (performance.now() - turnStart);
+    if (remaining <= 0) return null;
     const cutoff = deferred();
-    const timeout = setTimeout(() => cutoff.resolve(null), wait);
+    const timeout = setTimeout(() => cutoff.resolve(null), remaining);
     const stop = () => cutoff.resolve(null);
     signal?.addEventListener('abort', stop, { once: true });
     try {
-      const audio = await Promise.race([
-        cutoff.promise,
-        lookup(text, true).then((job) =>
-          job?.pcm ? job : Date.now() < blockedUntil ? null : job?.ready.promise,
-        ),
-      ]);
+      const audio = await Promise.race([cutoff.promise, job.ready.promise]);
       signal?.throwIfAborted();
       return audio?.stream ? { stream: audio.stream(), rate } : audio;
     } finally {

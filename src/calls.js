@@ -25,6 +25,38 @@ function controls(page, selectors) {
   };
 }
 
+// Wake immediately for new call UI. A periodic full check also covers
+// CSS-only visibility changes and unexpected WhatsApp markup.
+function waitForPrompt() {
+  return new Promise((resolve) => {
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        if (
+          record.type === 'attributes' &&
+          /answer|accept|decline|voice call/i.test(record.target.ariaLabel || '')
+        )
+          return finish();
+        for (const node of record.addedNodes) {
+          if (
+            node.nodeType === 1 &&
+            (node.matches('button,[role=button],[role=dialog]') ||
+              node.querySelector('button,[role=button],[role=dialog]'))
+          )
+            return finish();
+          if (node.nodeType === 3 && /voice call|audio call/i.test(node.data)) return finish();
+        }
+      }
+    });
+    function finish() {
+      observer.disconnect();
+      clearTimeout(timer);
+      resolve();
+    }
+    const timer = setTimeout(finish, 750);
+    observer.observe(document, { subtree: true, childList: true, attributeFilter: ['aria-label'] });
+  });
+}
+
 export async function monitorCalls(
   page,
   { selectors, report, speech, greeting, ai, emit, interval = 500 },
@@ -48,13 +80,15 @@ export async function monitorCalls(
   page.on('popup', () => console.log('[CHECK] Browser popup opened'));
   report(waiting);
   while (!page.isClosed()) {
-    await delay(Math.min(interval, detectedAt && !attempted ? 75 : 225));
+    if (detectedAt || interval < 225 || selectors)
+      await delay(Math.min(interval, detectedAt && !attempted ? 60 : 225));
     if (page.isClosed()) break;
     try {
       if (!(await incoming.count())) {
         detectedAt = undefined;
         attempted = false;
         report(waiting);
+        if (interval >= 225 && !selectors) await page.evaluate(waitForPrompt);
         continue;
       }
       detectedAt ??= performance.now();
@@ -171,6 +205,7 @@ export async function monitorCalls(
       attempted = false;
       report(waiting);
     } catch (error) {
+      await delay(150);
       if (!page.isClosed()) report('Call monitoring error - ' + error.message.split('\n')[0]);
     }
   }

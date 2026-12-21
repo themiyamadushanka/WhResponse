@@ -103,3 +103,25 @@ test(
     assert.ok(labels.includes('WhResponse_Microphone'));
   },
 );
+
+test(
+  'idle monitor wakes on a new voice prompt without the periodic check',
+  { skip: !process.env.TEST_CHROMIUM },
+  async (t) => {
+    const browser = await chromium.launch({ executablePath: process.env.TEST_CHROMIUM });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.setContent('<main>Chats</main>');
+    const events = [];
+    const task = monitorCalls(page, { report: (message) => events.push(message) });
+    await page.waitForTimeout(150);
+    await page.evaluate(() => {
+      document.body.innerHTML =
+        '<div><span>Incoming voice call</span><button onclick="document.body.innerHTML=\'<button>End call</button>\'">Answer</button><button>Reject</button></div>';
+    });
+    await page.getByText('End call').waitFor({ timeout: 2000 });
+    assert.ok(events.includes('Answering incoming call'));
+    await page.close();
+    await task;
+  },
+);

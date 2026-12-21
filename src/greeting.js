@@ -160,7 +160,7 @@ export async function handleSpeech({
   synthesize = synthesizeGreeting,
   play = playGreeting,
   recognize = transcribe,
-  settleMs = 400,
+  settleMs = 250,
   ringStart,
   log = console.log,
 }) {
@@ -178,6 +178,8 @@ export async function handleSpeech({
   const azureAsk = ask || streamReply;
   let callerTurn = 0,
     replyTurn,
+    turnStart,
+    replyStart,
     currentReply,
     idleTimer,
     idleStart = 0,
@@ -241,6 +243,7 @@ export async function handleSpeech({
       emit,
       ask: async (config, messages, signal, delta, language) => {
         replyTurn = callerTurn;
+        replyStart = turnStart;
         if (clinic) return clinic.answer(messages.at(-1).content, language, signal);
         const azure = () => azureAsk(config, messages, signal, delta);
         if (!ai.geminiKey) return azure();
@@ -287,7 +290,10 @@ export async function handleSpeech({
         (clinic
           ? clinic.reusable(text)
           : (process.env.TTS_CACHE_PHRASES || '').split('|').includes(text));
-      const pooled = usePool && reusable ? await remoteSinhalaTts(text, playback) : null;
+      const pooled =
+        usePool && reusable
+          ? await remoteSinhalaTts(text, playback, idlePrompt ? undefined : replyStart)
+          : null;
       playback.throwIfAborted();
       if (usePool)
         log(
@@ -311,6 +317,8 @@ export async function handleSpeech({
       if (usePool && clinic && reusable) {
         for (const phrase of clinic.nextPhrases()) void warmSinhala(phrase);
       }
+      if (!idlePrompt && replyStart != null)
+        log('[TIMING] transcript-to-playback-ms', Math.round(performance.now() - replyStart));
       await play(pcm, playback);
       if (!idlePrompt) clinic?.played();
       const ending = () =>
@@ -356,6 +364,7 @@ export async function handleSpeech({
         onText: (text, detected) => {
           if (signal.aborted || !text.trim()) return;
           clearIdle();
+          turnStart = performance.now();
           callerTurn++;
           clinic?.received();
           interrupt(text);

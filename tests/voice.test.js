@@ -175,3 +175,26 @@ test(
     assert.deepEqual(heard, ['azure', { pcm, rate: 24000 }]);
   },
 );
+
+test('Gemini gets the remaining turn budget and cached audio wins after the deadline', async (t) => {
+  const dir = await directory(t);
+  let release;
+  const gate = new Promise((done) => {
+    release = done;
+  });
+  const pool = createSpeechPool('test', {
+    dir,
+    request: async () => {
+      await gate;
+      return new Response(Buffer.concat([pcm, checksum]), { headers });
+    },
+  });
+  const filling = pool.warm(text);
+  const expired = performance.now() - 2600;
+  assert.equal(await pool.speak(text, undefined, expired), null);
+  const onTime = pool.speak(text, undefined, performance.now() - 1200);
+  setTimeout(release, 50);
+  assert.ok(await onTime);
+  await filling;
+  assert.deepEqual((await pool.speak(text, undefined, expired)).pcm, pcm);
+});

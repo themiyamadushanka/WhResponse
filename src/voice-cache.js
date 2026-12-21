@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 const day = 86400000;
-const memoryLimit = 4 * 1024 * 1024;
-const diskLimit = 128 * 1024 * 1024;
+const memoryLimit = 2 * 1024 * 1024;
+const diskLimit = 64 * 1024 * 1024;
 export function voiceCache(dir) {
   const memory = new Map();
   let bytes = 0;

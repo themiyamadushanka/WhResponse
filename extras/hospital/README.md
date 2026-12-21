@@ -37,11 +37,13 @@ The pool rotates available keys and observes provider cooldowns. Keys from
 the same project may share limits.
 
 For each reusable prompt, local audio takes priority. On a miss the bot waits
-up to `SINHALA_WAIT_MS=650` for 200 ms of Gemini audio or a complete short
-clip. If that takes longer it speaks the matching Azure reply once and keeps
+up to `SINHALA_WAIT_MS=2500` for 200 ms of Gemini audio or a complete short
+clip. The timer starts when speech recognition returns the final transcript,
+so generating the text uses part of this budget. Azure synthesis and playback
+latency are additional. If Gemini takes longer it speaks the matching Azure reply once and keeps
 the download running. Caller interruptions stop playback. Completed,
-verified clips expire after 24 hours. The memory cache holds 4 MiB and
-the disk cache under `~/.cache/whresponse/sinhala-v2` holds 128 MiB.
+verified clips expire after 24 hours. The memory cache holds 2 MiB and
+the disk cache under `~/.cache/whresponse/sinhala-v2` holds 64 MiB.
 Two requests can run at once, with at most 100 pending or running jobs.
 The queue lives in memory and restarts discard unfinished jobs.
 
