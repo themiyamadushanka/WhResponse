@@ -1,5 +1,5 @@
-import {geminiSettings} from './speech-settings.js';
-import {geminiText} from './gemini.js';
+import {geminiSettings} from '../src/speech-settings.js';
+import {geminiText} from '../src/gemini.js';
 
 const key=process.env.GEMINI_API_KEY.trim();
 delete process.env.GEMINI_API_KEY;

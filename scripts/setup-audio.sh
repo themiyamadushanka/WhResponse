@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pulseaudio --start
+pulseaudio --start --exit-idle-time=-1
+# The daemon may still be starting after an SSH reconnect.
+for attempt in {1..20}; do
+  if pactl info >/dev/null 2>&1; then break; fi
+  sleep 0.2
+done
+pactl info >/dev/null
 
 has_device() {
   pactl list short "$1" | awk -v name="$2" '$2 == name {found=1} END {exit !found}'

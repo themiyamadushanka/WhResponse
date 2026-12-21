@@ -1,5 +1,5 @@
-import {doctors,hours,validName} from './clinic.js';
-import {streamReply} from './assistant.js';
+import {doctors,hours,validName} from './schedule.js';
+import {streamReply} from '../../src/assistant.js';
 
 const months='ජනවාරි පෙබරවාරි මාර්තු අප්‍රේල් මැයි ජූනි ජූලි අගෝස්තු සැප්තැම්බර් ඔක්තෝබර් නොවැම්බර් දෙසැම්බර්'.split(' ');
 const numbers='බිංදුව එක දෙක තුන හතර පහ හය හත අට නවය දහය එකොළහ දොළහ දහතුන දාහතර පහළොව දහසය දාහත දහඅට දහනවය විස්ස විසිඑක විසිදෙක විසිතුන විසිහතර විසිපහ විසිහය විසිහත විසිඅට විසිනවය තිහ තිස්එක'.split(' ');

@@ -1,5 +1,5 @@
-import {openAIConfig,streamReply} from './assistant.js';
-import {aiSettings} from './speech-settings.js';
+import {openAIConfig,streamReply} from '../src/assistant.js';
+import {aiSettings} from '../src/speech-settings.js';
 
 try {
   const config=openAIConfig(process.env);

@@ -5,9 +5,9 @@ import {tmpdir} from 'node:os';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {schedule} from './clinic.js';
-import {channelSession} from './channel.js';
-import {clinicRequest} from './clinic-http.js';
+import {schedule} from '../extras/hospital/schedule.js';
+import {channelSession} from '../extras/hospital/booking.js';
+import {clinicRequest} from '../extras/hospital/routes.js';
 
 const clock=()=>new Date('2026-12-31T19:00Z');
 const date='2027-01-02';
@@ -85,7 +85,7 @@ test('dashboard shows desk and phone reservations for chosen date',{skip:!proces
 });
 
 test('phone audio handler reads back a simulated Azure extraction and commits on spoken yes',{timeout:4000},async t=>{
-  const {handleSpeech}=await import('./greeting.js');
+  const {handleSpeech}=await import('../src/greeting.js');
   const {store}=fixture(t);
   const c=new AbortController();
   const replies=[];
@@ -117,7 +117,7 @@ test('phone audio handler reads back a simulated Azure extraction and commits on
 });
 
 test('Yeah, book it during the spoken question saves the corrected name without another extraction',{timeout:3000},async t=>{
-  const {handleSpeech}=await import('./greeting.js');
+  const {handleSpeech}=await import('../src/greeting.js');
   const {dir}=fixture(t);
   const store=schedule(dir,()=>new Date('2026-12-21T05:00Z'));
   const turns=[

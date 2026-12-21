@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {once} from 'node:events';
 import {WebSocket} from 'ws';
-import {livePanel,liveFeed} from './live.js';
-import {handleSpeech} from './greeting.js';
-import {conversation,openAIConfig,streamReply} from './assistant.js';
+import {livePanel,liveFeed} from '../src/live.js';
+import {handleSpeech} from '../src/greeting.js';
+import {conversation,openAIConfig,streamReply} from '../src/assistant.js';
 
 const config=openAIConfig({AZURE_OPENAI_API_KEY:'dummy',AZURE_OPENAI_ENDPOINT:'https://sample.openai.azure.com/'});
 test('SSE handles split Sinhala bytes, Azure filter metadata and deployment',async()=>{

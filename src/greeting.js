@@ -1,4 +1,3 @@
-import {channelSession,clinicPhrases} from './channel.js';
 import {languageSelector} from './language.js';
 import {geminiText,geminiVoice,failover} from './gemini.js';
 import {conversation,streamReply} from './assistant.js';
@@ -111,7 +110,8 @@ export async function handleSpeech({speech,greeting,signal,report,
   function interrupt(text) {
     if (currentReply && !clinic?.confirming() && text.trim() && process.env.BARGE_IN!=='0') currentReply.abort();
   }
-  const clinic=ai?.clinic && channelSession(ai.clinic,ai);
+  const booking=ai?.clinic ? await import('../extras/hospital/booking.js') : null;
+  const clinic=booking?.channelSession(ai.clinic,ai);
   const submit=ai && conversation({
     onIdle:armIdle,
     config:ai,language:speech.language,signal,log,emit,
@@ -163,7 +163,7 @@ export async function handleSpeech({speech,greeting,signal,report,
   if(clinic){lastLocale=speech.language;lastSpoken=lastLocale==='si-LK'?'ඔබට සහාය වන්නේ කෙසේද?':'How can I help you?';armIdle();}
   await keepListening({
     signal,
-    recognize:signal=>recognize({...speech,signal,phrases:clinic?clinicPhrases:[],
+    recognize:signal=>recognize({...speech,signal,phrases:booking?.clinicPhrases||[],
       onPartial:ai ? text=>{if (!signal.aborted) {interrupt(text);emit('partial',text);}} : undefined,
       onText:(text,detected)=>{
         if (signal.aborted || !text.trim()) return;

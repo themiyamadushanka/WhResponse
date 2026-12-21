@@ -1,26 +1,26 @@
-import {schedule} from './clinic.js';
-import {clinicRequest} from './clinic-http.js';
-import {openAIConfig} from './assistant.js';
-import {liveFeed,livePanel} from './live.js';
-import {speechSettings,aiSettings,geminiSettings} from './speech-settings.js';
-import {greetingOptions,synthesizeGreeting} from './greeting.js';
-import {monitorCalls} from "./calls.js";
+import {openAIConfig} from './src/assistant.js';
+import {liveFeed,livePanel} from './src/live.js';
+import {speechSettings,aiSettings,geminiSettings} from './src/speech-settings.js';
+import {greetingOptions,synthesizeGreeting} from './src/greeting.js';
+import {monitorCalls} from "./src/calls.js";
 import http from 'node:http';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {existsSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 const exec=promisify(execFile);
 import {timingSafeEqual} from 'node:crypto';
-import WhatsAppVoice from './index.js';
-const clinic=schedule();
+import WhatsAppVoice from './src/whatsapp.js';
+
 const client=new WhatsAppVoice();let status='waiting for configuration',started=false,qrCache=null,qrAt=0,qrPending=null;
+const dashboard=readFileSync(new URL('./src/dashboard.html',import.meta.url),'utf8');
 const password=process.env.QR_PASSWORD;
 // Keep credentials out of the browser, display and audio child processes.
 const ai=process.env.ENABLE_AI==='1'
   ? openAIConfig(process.env.LOAD_SAVED_AI==='1' ? await aiSettings().load() : process.env)
   : undefined;
-if(ai && process.env.HOSPITAL==='1') ai.clinic=clinic;
+const hospital=ai && process.env.HOSPITAL==='1' ? await import('./extras/hospital/index.js') : null;
+if(hospital)ai.clinic=hospital.schedule();
 delete process.env.AZURE_OPENAI_API_KEY;
 if (ai && process.env.USE_GEMINI==='1') {
   ai.geminiKey=process.env.GEMINI_API_KEY?.trim() || (await geminiSettings().load()).key;
@@ -36,7 +36,10 @@ if(req.url==='/healthz'){res.end('ok');return;}
 if(!password){res.statusCode=503;res.end('Set QR_PASSWORD in Render environment first');return;}
 if(!auth(req)){res.writeHead(401,{'WWW-Authenticate':'Basic realm="WhResponse"'});res.end();return;}
 try{
-if(['/hospital','/api/schedule'].includes(req.url.split('?')[0]))return await clinicRequest(req,res,clinic);
+if(['/hospital','/api/schedule'].includes(req.url.split('?')[0])){
+ if(!hospital){res.writeHead(404);return res.end('Not found');}
+ return await hospital.clinicRequest(req,res,ai.clinic);
+}
 if(req.url==='/status'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({status}));return;}
 if(req.url?.split('?')[0]==='/qr.png'){
 if(!started||!client.page||client.page.isClosed()){res.statusCode=503;res.end('Browser starting');return;}
@@ -52,9 +55,7 @@ if(qrPending)await qrPending;
 if(!qrCache){res.statusCode=404;res.end('QR not visible');return;}
 res.setHeader('Content-Type','image/png');res.end(qrCache);return;}
 if(req.url==='/inspect'){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(await client.inspect()));return;}
-res.setHeader('Content-Type','text/html; charset=utf-8');res.end(`<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1"><title>WhResponse</title><body style="font:16px system-ui;text-align:center;padding:24px"><nav style="margin:22px auto 32px"><b>QR &amp; calls</b> <a style="background:#006b59;color:white;border-radius:25px;padding:10px 16px;text-decoration:none;margin-left:10px" href="/hospital" target="_blank" rel="noopener">Doctor channeling ↗</a></nav><h1>WhResponse</h1><p id="status">Connecting…</p><img id="qr" hidden alt="WhatsApp QR" style="width:280px;max-width:100%;image-rendering:pixelated;padding:12px;background:white"><p id="hint">Waiting for QR code…</p><p>WhatsApp → Linked devices → Link a device</p><a href="/inspect">Inspect browser</a>${ai?livePanel:""}<script>
-async function refresh(){let next=5000;try{const s=await fetch('/status',{cache:'no-store'});if(!s.ok)throw Error('Server reconnecting');document.getElementById('status').textContent=(await s.json()).status;const r=await fetch('/qr.png?t='+Date.now(),{cache:'no-store'});const img=document.getElementById('qr');if(r.ok){const old=img.src;img.src=URL.createObjectURL(await r.blob());img.hidden=false;if(old.startsWith('blob:'))URL.revokeObjectURL(old);document.getElementById('hint').textContent='Scan the QR code';}else{img.hidden=true;document.getElementById('hint').textContent='Waiting for QR or already linked…';}}catch(e){document.getElementById('qr').hidden=true;document.getElementById('hint').textContent='Reconnecting to server…';}finally{setTimeout(refresh,next);}}refresh();
-</script></body></html>`);
+res.setHeader('Content-Type','text/html; charset=utf-8');res.end(dashboard.replace('<!--hospital-->',hospital?.navigation||'').replace('<!--live-->',()=>ai?livePanel:''));
 }catch{res.statusCode=503;res.end('Browser not ready');}
 }).listen(Number(process.env.PORT||10000),ai?.clinic?'127.0.0.1':'0.0.0.0',()=>{console.log('[HTTP] Listening on '+(process.env.PORT||10000));void startBrowser();});
 const emit=ai ? liveFeed(server,auth) : undefined;
@@ -62,7 +63,7 @@ async function startBrowser(){
 if(!password){console.log('[PROBE] Set QR_PASSWORD to enable browser');return;}
 try{
 status='Starting audio';console.log('[AUDIO] Starting');
-const audio=await exec('bash',['setup-audio.sh','true'],{timeout:20000});console.log('[AUDIO]',audio.stdout,audio.stderr);
+const audio=await exec('bash',['scripts/setup-audio.sh','true'],{timeout:20000});console.log('[AUDIO]',audio.stdout,audio.stderr);
 process.env.PULSE_SINK='wa_out';process.env.PULSE_SOURCE='wa_input';
 status='Starting display';console.log('[DISPLAY] Starting Xvfb');
 let displayNumber=100;
@@ -97,9 +98,7 @@ if(process.env.AUTO_ANSWER==='1'){
     if (!speech) throw Error('Set TRANSCRIBE=1 with GREET=1');
     report('Preparing spoken greeting');
     if (ai?.clinic && speech.bilingual) {
-      const english=await synthesizeGreeting(speech,{voice:'en-US-JennyNeural',text:'Welcome to our hospital appointment service. To continue in English, please speak in English.'});
-      const sinhala=await synthesizeGreeting(speech,{voice:'si-LK-ThiliniNeural',text:'සිංහල භාෂාවෙන් සේවාව ලබා ගැනීමට කරුණාකර සිංහලෙන් කතා කරන්න.'});
-      greeting=Buffer.concat([english,Buffer.alloc(6400),sinhala]);
+      greeting=await hospital.welcome(speech,synthesizeGreeting);
     } else greeting=await synthesizeGreeting(speech,greetingOptions(speech.language));
     console.log('[TTS] Greeting ready');
     if (process.env.SPEECH_SETTINGS_MODE==='save') {

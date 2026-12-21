@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -eu
-source ./read-key.sh
+source scripts/read-key.sh
 if [[ ${1:-} == --setup-gemini ]]; then
   echo "One short Gemini test request will use quota and may incur charges."
   read_key GEMINI_API_KEY Gemini
   export GEMINI_API_KEY
-  exec node setup-gemini.js
+  exec node scripts/setup-gemini.js
 fi
 if [[ ${USE_GEMINI:-} == 1 && -z ${GEMINI_API_KEY:-} && ! -f "$HOME/.config/whresponse/gemini.json" ]]; then
   read_key GEMINI_API_KEY Gemini
@@ -19,7 +19,7 @@ if [[ ${1:-} == --setup-ai ]]; then
   export AZURE_OPENAI_DEPLOYMENT=${deployment:-gpt-5-mini}
   read_key AZURE_OPENAI_API_KEY 'Azure OpenAI'
   export AZURE_OPENAI_ENDPOINT AZURE_OPENAI_API_KEY
-  exec node setup-ai.js
+  exec node scripts/setup-ai.js
 fi
 
 if [[ -z ${AZURE_OPENAI_API_KEY:-} && -f "$HOME/.config/whresponse/openai.json" ]]; then
@@ -35,4 +35,4 @@ else
   export AZURE_OPENAI_ENDPOINT AZURE_OPENAI_API_KEY
 fi
 export ENABLE_AI=1
-exec bash start-greeting.sh "$@"
+exec bash scripts/start-greeting.sh "$@"

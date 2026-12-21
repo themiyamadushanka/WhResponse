@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
-import {handleSpeech,playGreeting,greetingOptions,synthesizeGreeting} from './greeting.js';
+import {handleSpeech,playGreeting,greetingOptions,synthesizeGreeting} from '../src/greeting.js';
 
 test('one Sinhala greeting precedes final caller text, ignoring late results',async()=>{
   const options=greetingOptions('si-LK',{});

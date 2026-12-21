@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {keepListening} from './lifecycle.js';
+import {keepListening} from '../src/lifecycle.js';
 test('recognition restarts after error and normal stop until call abort',async()=>{
  const c=new AbortController();let attempts=0,errors=0;
  await keepListening({signal:c.signal,retryMs:1,onError:()=>errors++,recognize:async()=>{attempts++;if(attempts===1)throw Error('temporary');if(attempts===3)c.abort();}});

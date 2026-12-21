@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,rm,chmod,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {speechSettings} from './speech-settings.js';
+import {speechSettings} from '../src/speech-settings.js';
 
 test('Speech credentials are private, replaceable and exclude unrelated settings',async t=>{
   const home=await mkdtemp(join(tmpdir(),'speech-test-'));
@@ -21,7 +21,7 @@ test('Speech credentials are private, replaceable and exclude unrelated settings
 
 import {spawnSync} from 'node:child_process';
 import {writeFile} from 'node:fs/promises';
-import {aiSettings} from './speech-settings.js';
+import {aiSettings} from '../src/speech-settings.js';
 
 test('setup confirms pasted length and preserves validated settings after a 401',async t=>{
   const home=await mkdtemp(join(tmpdir(),'ai-test-'));
@@ -32,7 +32,7 @@ test('setup confirms pasted length and preserves validated settings after a 401'
     return new Response('data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\\n\\ndata: [DONE]\\n');
   };`);
   function setup(key) {
-    const result=spawnSync('bash',['start-ai.sh','--setup-ai'],{
+    const result=spawnSync('bash',['scripts/start-ai.sh','--setup-ai'],{
       encoding:'utf8',env:{PATH:process.env.PATH,HOME:home,NODE_OPTIONS:'--import='+mock},
       input:'https://example.openai.azure.com/\n\n\n  '+key+'  \n'
     });

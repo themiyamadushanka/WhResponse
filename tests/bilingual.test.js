@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import {languageSelector} from './language.js';
-import {failover,decodeAudio} from './gemini.js';
-import {handleSpeech} from './greeting.js';
+import {languageSelector} from '../src/language.js';
+import {failover,decodeAudio} from '../src/gemini.js';
+import {handleSpeech} from '../src/greeting.js';
 
 test('language follows each phrase, honors requests across turns and resets per call',()=>{
   const choose=languageSelector();

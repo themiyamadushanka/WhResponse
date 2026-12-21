@@ -1,4 +1,4 @@
-import WhatsAppVoice from './index.js';
+import WhatsAppVoice from './whatsapp.js';
 import {transcribe} from './audio.js';
 import {keepListening} from './lifecycle.js';
 import {readFile} from 'node:fs/promises';

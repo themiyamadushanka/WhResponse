@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {monitorCalls} from './calls.js';
+import {monitorCalls} from '../src/calls.js';
 
 test('cloud monitor skips unrelated buttons and video, answers consecutive voice calls',
   {skip:!process.env.TEST_CHROMIUM}, async t=>{
@@ -37,7 +37,7 @@ test('cloud monitor skips unrelated buttons and video, answers consecutive voice
     await task;
   });
 
-import {callState, checkMicrophone} from './diagnostics.js';
+import {callState, checkMicrophone} from '../src/diagnostics.js';
 
 test('classifies visible warnings privately and releases the diagnostic microphone',
   {skip:!process.env.TEST_CHROMIUM}, async t=>{

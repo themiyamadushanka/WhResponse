@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-const html=readFileSync(new URL('./clinic.html',import.meta.url));
+const html=readFileSync(new URL('./dashboard.html',import.meta.url));
 
 export async function clinicRequest(req,res,store){
   res.setHeader('X-Frame-Options','DENY');

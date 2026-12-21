@@ -1,4 +1,4 @@
-import WhatsAppVoice from './index.js';
+import WhatsAppVoice from './whatsapp.js';
 import readline from 'node:readline/promises';
 const client=new WhatsAppVoice();await client.connect();
 const rl=readline.createInterface({input:process.stdin,output:process.stdout});
