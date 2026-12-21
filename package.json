@@ -8,6 +8,7 @@
     "start": "node run.js",
     "greet": "bash start-greeting.sh",
     "ai": "bash start-ai.sh",
+    "setup-ai": "bash start-ai.sh --setup-ai",
     "probe": "node probe.js",
     "test": "node --test"
   },

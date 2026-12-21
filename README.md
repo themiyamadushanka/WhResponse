@@ -15,7 +15,15 @@ It also accepts AZURE_OPENAI_ENDPOINT and AZURE_OPENAI_API_KEY.
 The default deployment name is gpt-5-mini. Override AZURE_OPENAI_DEPLOYMENT
 if needed. The model must support streaming Chat Completions with minimal
 reasoning effort. Azure OpenAI credentials are separate from Azure Speech.
-The existing saved Speech key is reused. The OpenAI key is not saved by the launcher.
+Run `npm run setup-ai` once to save or replace Azure OpenAI settings.
+Paste the key once, press Enter, and check the character count. An empty
+paste repeats the prompt. A short billable test request must succeed before
+the app saves the key, endpoint and deployment as plaintext in
+`~/.config/whresponse/openai.json` (owner-only permissions). Your VPS user
+and administrators can read this file. Run `npm run ai` to reuse it and
+your separately saved Speech settings. Exported AZURE_OPENAI_API_KEY
+overrides the saved configuration. Unset it before using the saved key.
+To forget the saved OpenAI credentials, stop the app and remove that file.
 
 Azure Speech streams caller audio for recognition. The authenticated dashboard
 uses a read-only WebSocket at /live on the existing port. It shows partial
@@ -28,7 +36,7 @@ the next turn. Speech does not interrupt playback. Terminal logs contain
 both [USER] and [AI] text. Keep them private. Both services may charge for usage.
 
 Use `npm run greet` to return to transcription only after the greeting.
-OpenAI credentials are exercised on the first recognized phrase. On HTTP 401
+On HTTP 401
 check the OpenAI key and endpoint. On HTTP 404 check the deployment name.
 
 ## Answer, greet and transcribe in Codespaces

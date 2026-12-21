@@ -19,8 +19,8 @@ fi
 if [[ $SPEECH_SETTINGS_MODE != load ]]; then
   AZURE_SPEECH_REGION=${AZURE_SPEECH_REGION:-eastasia}
   if [[ -z ${AZURE_SPEECH_KEY:-} ]]; then
-    read -rsp 'Azure Speech key (hidden): ' AZURE_SPEECH_KEY
-    echo
+    source ./read-key.sh
+    read_key AZURE_SPEECH_KEY 'Azure Speech'
   fi
   : "${AZURE_SPEECH_KEY:?Key required}"
   export AZURE_SPEECH_REGION AZURE_SPEECH_KEY

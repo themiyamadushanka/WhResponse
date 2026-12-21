@@ -1,6 +1,6 @@
 import {openAIConfig} from './assistant.js';
 import {liveFeed,livePanel} from './live.js';
-import {speechSettings} from './speech-settings.js';
+import {speechSettings,aiSettings} from './speech-settings.js';
 import {greetingOptions,synthesizeGreeting} from './greeting.js';
 import {monitorCalls} from "./calls.js";
 import http from 'node:http';
@@ -14,7 +14,9 @@ import WhatsAppVoice from './index.js';
 const client=new WhatsAppVoice();let status='waiting for configuration',started=false,qrCache=null,qrAt=0,qrPending=null;
 const password=process.env.QR_PASSWORD;
 // Keep credentials out of the browser, display and audio child processes.
-const ai=process.env.ENABLE_AI==='1' ? openAIConfig(process.env) : undefined;
+const ai=process.env.ENABLE_AI==='1'
+  ? openAIConfig(process.env.LOAD_SAVED_AI==='1' ? await aiSettings().load() : process.env)
+  : undefined;
 delete process.env.AZURE_OPENAI_API_KEY;
 const speechKey=process.env.AZURE_SPEECH_KEY?.trim();
 delete process.env.AZURE_SPEECH_KEY;
