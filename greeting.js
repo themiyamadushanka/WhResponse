@@ -88,12 +88,33 @@ export async function handleSpeech({speech,greeting,signal,report,
   let hospitalLanguage;
   const route=failover(log);
   const azureAsk=ask||streamReply;
-  let currentReply;
+  let currentReply, idleTimer, idleStart=0, lastSpoken, lastLocale, idleVersion=0;
+  function clearIdle(){clearTimeout(idleTimer);idleVersion++;idleStart=0;}
+  signal.addEventListener('abort',clearIdle,{once:true});
+  function armIdle(){
+    if(!clinic||!hangup||signal.aborted||!lastSpoken)return;
+    clearTimeout(idleTimer);
+    if(!idleStart)idleStart=Date.now();
+    const version=idleVersion;
+    idleTimer=setTimeout(async()=>{
+      if(signal.aborted||version!==idleVersion)return;
+      try{
+        if(Date.now()-idleStart>=30000){
+          await speakReply(lastLocale==='si-LK'?'ඔබට සුබ දවසක්!':'I’ll end the call for now. Thank you for calling.',lastLocale);
+          if(!signal.aborted&&version===idleVersion)await hangup();
+          return;
+        }
+        await speakReply(lastSpoken,lastLocale);
+        if(version===idleVersion)armIdle();
+      }catch(e){if(!signal.aborted)log('[AI] Idle reminder failed',e.message);}
+    },Math.min(5000,Math.max(0,30000-(Date.now()-idleStart))));
+  }
   function interrupt(text) {
     if (currentReply && !clinic?.confirming() && text.trim() && process.env.BARGE_IN!=='0') currentReply.abort();
   }
   const clinic=ai?.clinic && channelSession(ai.clinic,ai);
   const submit=ai && conversation({
+    onIdle:armIdle,
     config:ai,language:speech.language,signal,log,emit,
     ask:async (config,messages,signal,delta,language)=>{
       if (clinic) return clinic.answer(messages.at(-1).content,language,signal);
@@ -109,7 +130,9 @@ export async function handleSpeech({speech,greeting,signal,report,
         return answer;
       },azure);
     },
-    speak:async (text,language)=>{
+    speak:async(text,language)=>{lastSpoken=text;lastLocale=language;return speakReply(text,language);}
+  });
+  async function speakReply(text,language){
       const configured=process.env.REPLY_VOICE || process.env.GREETING_VOICE;
       const voice=configured?.startsWith(language+'-') ? configured : greetingOptions(language,{}).voice;
       const rate=Number(process.env.REPLY_RATE ?? (language==='si-LK' ? 4 : 0));
@@ -126,7 +149,7 @@ export async function handleSpeech({speech,greeting,signal,report,
         clinic?.played();
         if(hangup && clinic?.shouldHangup(text) && process.env.AUTO_HANGUP!=='0'){
           await delay(500,undefined,{signal:playback});
-          if(clinic.shouldHangup(text)) await hangup();
+          if(clinic.shouldHangup(text)){lastSpoken=undefined;await hangup();}
         }
         return false;
       } catch(error) {
@@ -138,13 +161,14 @@ export async function handleSpeech({speech,greeting,signal,report,
         currentReply=undefined;
       }
     }
-  });
+  if(clinic){lastLocale=speech.language;lastSpoken=lastLocale==='si-LK'?'ඔබට සහාය වන්නේ කෙසේද?':'How can I help you?';armIdle();}
   await keepListening({
     signal,
     recognize:signal=>recognize({...speech,signal,
       onPartial:ai ? text=>{if (!signal.aborted) {interrupt(text);emit('partial',text);}} : undefined,
       onText:(text,detected)=>{
         if (signal.aborted || !text.trim()) return;
+        clearIdle();
         clinic?.received();
         interrupt(text);
         log('[USER]',text);

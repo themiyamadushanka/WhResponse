@@ -54,7 +54,7 @@ export async function streamReply(config,messages,signal,onDelta,request=fetch) 
 
 // One conversation per call. Merge fragments arriving during a reply into
 // one follow-up so the microphone never plays two replies at the same time.
-export function conversation({config,language,signal,speak,emit,log,ask=(config,messages,signal,delta)=>streamReply(config,messages,signal,delta)}) {
+export function conversation({config,language,signal,speak,emit,log,onIdle=()=>{},ask=(config,messages,signal,delta)=>streamReply(config,messages,signal,delta)}) {
   const instruction=language=>({role:'developer',content:[
     'You are an AI phone assistant. The opening greeting has already played. Answer in '+language+'.',
     'Always use the selected reply language, even if earlier turns used another. If asked to switch languages, confirm briefly in the selected language.',
@@ -104,6 +104,6 @@ Write amounts and times as spoken words. Use punctuation for natural pauses. Avo
           }
         }
       }
-    } finally { busy=false; }
+    } finally { busy=false; if(!signal.aborted)onIdle(); }
   };
 }
