@@ -95,6 +95,18 @@ function acceptsSuggestion(words) {
 }
 const opening = /^(?:hello|hi|hey|හෙලෝ|ආයුබෝවන්|සිංහල|සිංහලෙන්(?: කතා කරන්න)?|ඉංග්‍රීසියෙන්(?: කතා කරන්න)?|(?:(?:can you |please )?(?:speak |use |excuse |continue )?(?:in |the )?)(?:english|sinhala)(?: language)?(?: please)?)$/u;
 const decline = /^(?:no|no thanks|nope|නෑ|නැහැ|එපා)$/u;
+// Only handle standalone introductions here. Leave combined requests to the interpreter.
+function introducedName(text, expectingName) {
+  const clean = text.trim().replace(/[.!]+$/u, '').replace(/[.,!]\s*hello$/iu, '').trim();
+  const match = clean.match(/^(?:(?:the )?patient(?:['’]s)? (?:full )?name is|my name is|මගේ නම|රෝගියාගේ නම)\s+(.+)$/iu)
+    || (expectingName && clean.match(/^(?:i['’]m|i am|from|for)\s+(.+)$/iu));
+  if (!match) return;
+  const name = match[1].trim().replaceAll('’', "'");
+  if (!validName(name) || name.split(/\s+/).length > 4 ||
+      /[.,?!]|\b(?:doctor|dr|hello|yes|no|thanks|please|calling|booking|book|cancel|instead|not|sorry|tomorrow|today|morning|afternoon|at|on|for|and|available|looking|trying|ready|fine|here|free)\b|හෙට|අද |ඩොක්ටර්/iu.test(name)) return;
+  return name;
+}
+
 export function channelSession(store, config, extract = interpret, render = naturalReply) {
   let suggestion,
     state = {},
@@ -145,7 +157,10 @@ export function channelSession(store, config, extract = interpret, render = natu
     };
     const yes = agree.test(words) && !text.includes('?');
     const no = decline.test(words);
-    let input;
+    const statedName = !booked && !suggestion && state.doctor
+      ? introducedName(text, ['name','confirm','time'].includes(lastAction))
+      : undefined;
+    let input = statedName ? { name: statedName } : undefined;
     const accepts = yes || (!text.includes('?') && acceptsSuggestion(words));
     if (!lastAction && opening.test(words)) {
       return fixed('doctor', say('ඔබට හමුවෙන්න ඕනේ මොන ඩොක්ටර්ද?', 'Which doctor would you like to see?'));
@@ -330,23 +345,22 @@ export function channelSession(store, config, extract = interpret, render = natu
         return reply;
       }
       state.time = null;
-      return respond(
-        'conflict',
-        { available: hours.filter((t) => store.slot(state.doctor, state.date, t)?.free) },
-        say('එම වේලාව ලබා ගත නොහැක.', 'That time is no longer available.'),
-      );
+      return fixed('conflict', say('ඒ වෙලාව දැන් ගන්න බැහැ. වෙන වෙලාවක් කියන්න.', 'That time is no longer available. Which other time works for you?'));
     }
     if (input.intent === 'cancel') {
       pending = heard = false;
       state = {};
-      return respond('cancelled', {}, say('වෙන් කිරීම සිදු කර නැත.', 'Nothing was booked.'));
+      return fixed('cancelled', say('වෙන් කිරීම සිදු කර නැත.', 'Nothing was booked.'));
     }
     if (pending && !changed && input.intent !== 'list' && input.intent !== 'next')
       return askConfirm();
     const correctingName = pending && !!input.name;
     pending = heard = false;
-    if (input.intent === 'list' && (!state.doctor || /doctor|list|ඩොක්ටර්|වෛද්‍ය/i.test(text)))
-      return respond('list');
+    const doctorList = () => fixed('doctor',
+      doctors.map(d => si ? d.si : d.name).join(', ') +
+      say('. කාවද හමුවෙන්න ඕනේ?', '. Which doctor would you like to see?'));
+    if (input.intent === 'list' && !input.doctor && !input.name &&
+        (!state.doctor || /doctor|list|ඩොක්ටර්|වෛද්‍ය/i.test(text))) return doctorList();
     if (input.intent === 'next') {
       const id = input.doctor || state.doctor;
       input.date =
@@ -380,7 +394,7 @@ export function channelSession(store, config, extract = interpret, render = natu
     if (
       validName(input.name) &&
       normalize(text).includes(normalize(input.name)) &&
-      (lastAction === 'name' ||
+      (statedName || lastAction === 'name' ||
         correctingName ||
         lastAction === 'confirm' ||
         /නමට|මගේ නම|\bbook\b.*\bfor\s+\p{L}+$/iu.test(text) ||
@@ -392,7 +406,7 @@ export function channelSession(store, config, extract = interpret, render = natu
       )
     )
       state.name = input.name.trim();
-    if (!state.doctor) return respond('doctor');
+    if (!state.doctor) return doctorList();
     const doctor = doctors.find((d) => d.id === state.doctor);
     if (!state.date)
       return fixed(
@@ -404,13 +418,13 @@ export function channelSession(store, config, extract = interpret, render = natu
       );
     if (!dates.includes(state.date)) {
       state.date = state.time = null;
-      return respond('invalid_date', { dates });
+      return fixed('invalid_date', say('අද ඉඳලා දවස් දාහතරක් ඇතුළත දිනයක් කියන්න.', 'Please choose a date within the next fourteen days, including today.'));
     }
     const free = hours.filter((t) => store.slot(state.doctor, state.date, t)?.free);
     state.offered = free;
     const unavailable = state.time && !free.includes(state.time) ? state.time : null;
     if (unavailable) state.time = null;
-    if (!free.length) return respond('no_slots', { available: free });
+    if (!free.length) return fixed('no_slots', say('ඒ දවසට ඉඩ නැහැ. වෙන දවසක් කියන්න.', 'That day is full. Which other day works for you?'));
     if (!state.time) {
       const matches = free.filter(
         (t) => !state.period || t < '12:00' === (state.period === 'morning'),
@@ -425,7 +439,7 @@ export function channelSession(store, config, extract = interpret, render = natu
       const day = state.date === dates[1] ? say('හෙට', 'tomorrow') : spokenDate(state.date, si);
       return fixed(
         'time',
-        prefix +
+        (statedName ? say('හරි, ', 'Thanks, ') + state.name + '. ' : '') + prefix +
           say(
             day + ' ඩොක්ටර් ' + doctor.si + ' හමුවෙන්න ' + times + ' වෙලාවල් තියෙනවා. කීයටද ඕනේ?',
             'Dr ' +

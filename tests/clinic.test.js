@@ -295,3 +295,35 @@ test('a clear doctor name goes straight to the date even after a misheard name',
   const call = channelSession(store, {}, () => ({}));
   assert.match(await call.answer('නිලූ ප්‍රනාන්දු', 'si-LK', signal), /නිලූ.*කවදාටද/);
 });
+
+test('keeps an early patient name while asking for an exact morning time', async t => {
+  const {store} = fixture(t);
+  const call = channelSession(store, {}, (_,text) =>
+    text === 'Nine' ? {time:'09:00'} : {doctor:'kamal', date, period:'morning'});
+  const ask = text => call.answer(text,'en-US',signal);
+  const times = await ask('Doctor Kamal tomorrow morning');
+  assert.match(times, /9 AM, 11 AM/);
+  assert.doesNotMatch(times, /name|book/i);
+  assert.match(await ask("I'm Andrew. Hello."), /Thanks, Andrew\. .*Which time/);
+  assert.match(await ask('From Andrew Garfield.'), /Thanks, Andrew Garfield\. .*Which time/);
+  assert.match(await ask('Patient name is Andrew Garfield.'), /Andrew Garfield.*Which time/);
+  assert.match(await ask('Nine'), /Andrew Garfield.*Kamal.*9 AM.*Shall I book/);
+  assert.ok(store.slot('kamal', date, '09:00').free);
+  call.playing();
+  call.played();
+  await ask('Yes');
+  assert.equal(store.slot('kamal', date, '09:00').booking.name, 'Andrew Garfield');
+});
+
+test('explicit name correction replaces the first name and needs a fresh readback', async t => {
+  const {store} = fixture(t);
+  const call = channelSession(store, {}, () => ({doctor:'kamal',date,time:'11:00'}));
+  const ask = text => call.answer(text,'en-US',signal);
+  assert.match(await ask('Kamal tomorrow at eleven'), /patient’s name/);
+  assert.match(await ask("I'm Andrew. Hello."), /Andrew\..*Shall/);
+  call.playing();
+  call.played();
+  assert.match(await ask('Patient name is Andrew Garfield.'), /Andrew Garfield.*Shall/);
+  assert.match(await ask('Yes'), /Shall/);
+  assert.ok(store.slot('kamal',date,'11:00').free);
+});
