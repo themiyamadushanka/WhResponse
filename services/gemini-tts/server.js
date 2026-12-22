@@ -6,6 +6,7 @@ const { GEMINI_API_KEY, TTS_BEARER_TOKEN, PORT = '10000' } = process.env;
 
 const keys = [...new Set((process.env.GEMINI_API_KEYS || GEMINI_API_KEY || '').split(/[\s,]+/).map(k => k.trim()).filter(Boolean))];
 const intent = interpreter(keys);
+const transcribe = interpreter(keys, true);
 const cooldowns = keys.map(() => 0);
 let cursor = 0;
 const cache = new Map();
@@ -72,7 +73,7 @@ const server = createServer(async (req, res) => {
     return res.end('ok\n');
   }
   const stream = req.url === '/tts/stream';
-  if (req.method !== 'POST' || (!stream && !['/chat','/session','/intent','/tts'].includes(req.url))) return json(res, 404, 'not_found');
+  if (req.method !== 'POST' || (!stream && !['/chat','/session','/intent','/tts','/transcribe'].includes(req.url))) return json(res, 404, 'not_found');
   if (!TTS_BEARER_TOKEN || !keys.length) return json(res, 503, 'tts_not_configured');
   if (req.url === '/session') {
     if(req.headers['x-whresponse']!=='1')return json(res,403,'forbidden');
@@ -80,6 +81,7 @@ const server = createServer(async (req, res) => {
   }
   const browser = ['/chat','/tts'].includes(req.url) && browserSession(req,res,authorized,json);
   if (!browser && !authorized(req)) return json(res, 401, 'unauthorized');
+  if(req.url==='/transcribe') return transcribe(req,res,json);
   if(req.url==='/chat') return chat(req,res,json);
   if (req.url === '/intent') return intent(req,res,json);
   const chunks = [];
@@ -102,7 +104,8 @@ const server = createServer(async (req, res) => {
   }
   text = text.trim();
   if (!models.includes(model)) return json(res, 400, 'unsupported_model');
-  const id = JSON.stringify([stream, model, text]);
+  const privateClip = req.headers['x-tts-private'] === '1';
+  const id = privateClip ? Symbol() : JSON.stringify([stream, model, text]);
   const type = stream ? 'audio/pcm;rate=24000;channels=1;format=s16le' : 'audio/wav';
   if (stream && req.headers['x-tts-integrity'] === 'sha256') {
     res.digest = true;
@@ -199,7 +202,7 @@ const server = createServer(async (req, res) => {
       publish(wav(Buffer.concat(frames)));
     }
     const output = Buffer.concat(audioChunks);
-    remember(id, output);
+    if (!privateClip) remember(id, output);
     console.log('[TTS] Gemini synthesis ms', Math.round(performance.now() - start));
     for (const client of clients) finish(client, output);
   } catch (error) {
