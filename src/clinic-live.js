@@ -141,12 +141,12 @@ export function liveSession({
       resolve(
         signal.aborted
           ? undefined
-          : { audio: turn > handled ? pendingAudio : undefined, reply: pendingReply },
+          : { audio: turn > handled ? pendingAudio : undefined, reply: pendingReply, reason },
       );
     }
     function activity() {
       clearTimeout(idle);
-      idle = setTimeout(stop, 45000);
+      idle = setTimeout(() => stop('idle-timeout'), 45000);
     }
     signal.addEventListener('abort', stop, { once: true });
     if (ready) { activity(); log('[LIVE] Ready (preconnected)'); } else arm(16000, 'initial-ready-timeout');
