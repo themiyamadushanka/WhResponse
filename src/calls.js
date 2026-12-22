@@ -1,5 +1,6 @@
 import { callState, checkMicrophone } from './diagnostics.js';
 import { setTimeout as delay } from 'node:timers/promises';
+import { prepareLive } from './clinic-live.js';
 import { handleSpeech } from './greeting.js';
 
 function controls(page, selectors) {
@@ -76,7 +77,9 @@ export async function monitorCalls(
     console.log('[MIC]', await page.evaluate(checkMicrophone));
   }
   let attempted = false;
-  let detectedAt;
+  let detectedAt, preparedLive;
+  const clearPrepared = () => { preparedLive?.terminate(); preparedLive = undefined; };
+  page.once('close', clearPrepared);
   page.on('popup', () => console.log('[CHECK] Browser popup opened'));
   report(waiting);
   while (!page.isClosed()) {
@@ -85,6 +88,7 @@ export async function monitorCalls(
     if (page.isClosed()) break;
     try {
       if (!(await incoming.count())) {
+        clearPrepared();
         detectedAt = undefined;
         attempted = false;
         report(waiting);
@@ -92,6 +96,7 @@ export async function monitorCalls(
         continue;
       }
       detectedAt ??= performance.now();
+      if (!attempted && !preparedLive && ai?.live && ai?.clinic && ai?.speechToken && speech?.bilingual && greeting) preparedLive = prepareLive(ai.speechToken);
       if (attempted) continue;
       // Resolve the nested prompt selector just once. Resolving it again inside
       // locator.press used up the entire input timeout on large chat pages.
@@ -140,6 +145,7 @@ export async function monitorCalls(
         }
         if (!ringing) gone = true;
         if (gone && ringing) {
+          clearPrepared();
           detectedAt = performance.now();
           attempted = false;
           break;
@@ -150,7 +156,7 @@ export async function monitorCalls(
         }
         await delay(Math.min(interval, 40));
       }
-      if (!attempted || page.isClosed() || !(await activeCall())) continue;
+      if (!attempted || page.isClosed() || !(await activeCall())) { clearPrepared(); continue; }
       console.log('[TIMING] detected-to-active-ms', Math.round(performance.now() - detectedAt));
       const ringStart = detectedAt;
       detectedAt = undefined;
@@ -160,6 +166,7 @@ export async function monitorCalls(
         speech &&
         handleSpeech({
           ringStart,
+          preparedLive,
           speech,
           greeting,
           ai,
@@ -200,6 +207,7 @@ export async function monitorCalls(
         }
       } finally {
         controller.abort();
+        clearPrepared();
         emit?.('end');
         await listening;
       }
