@@ -168,7 +168,7 @@ export async function handleSpeech({
   preparedLive,
   log = console.log,
 }) {
-  const geminiSpeech = ai?.clinic && ai.speechToken;
+  const geminiSpeech = ai?.speechToken;
   let inputLocale = speech?.language;
   let missed = false;
   const recentPrompts = [];
@@ -186,7 +186,7 @@ export async function handleSpeech({
   if (!earlyListen) report('Connected, listening for speech');
   const detect = languageSelector(speech?.language);
   let locked,
-    live = Boolean(ai?.live && geminiSpeech && earlyListen);
+    live = Boolean(ai?.clinic && ai?.live && geminiSpeech && earlyListen);
   function selectLanguage(text, detected) {
     if (!ai?.clinic) return detect(text, detected);
     if (!locked && /\p{L}/u.test(text)) locked = detect(text, detected);
@@ -283,6 +283,7 @@ export async function handleSpeech({
           3000,
           async (attempt) => {
             const answer = await geminiText(ai.geminiKey, messages, attempt);
+            log('[AI] Gemini text');
             attempt.throwIfAborted();
             const sinhala = language === 'si-LK';
             if (
@@ -332,13 +333,13 @@ export async function handleSpeech({
           ? clinic.reusable(text)
           : (process.env.TTS_CACHE_PHRASES || '').split('|').includes(text));
       const pooled =
-        usePool && (reusable || geminiSpeech)
+        usePool && (reusable || geminiSpeech || !clinic)
           ? await remoteSinhalaTts(
               text,
               playback,
-              idlePrompt || geminiSpeech ? undefined : replyStart,
+              idlePrompt || geminiSpeech || !clinic ? undefined : replyStart,
               !reusable,
-              Boolean(geminiSpeech),
+              Boolean(geminiSpeech || !clinic),
             )
           : null;
       playback.throwIfAborted();
@@ -354,7 +355,7 @@ export async function handleSpeech({
         );
       const pcm =
         pooled ||
-        (ai.geminiKey && !usePool && !(clinic && !reusable && language === 'si-LK')
+        (language === 'si-LK' && ai?.geminiKey && !usePool && !(clinic && !reusable)
           ? await route(
               language === 'si-LK' ? 'voice-si' : 'voice',
               playback,
