@@ -167,7 +167,8 @@ export function gateway(
               ['failed', 'completed', 'cancelled'].includes(e.status)
             )
               { log('upstream-event', t + ':' + (e.error?.code || e.status || 'unknown')); return stop(/429|RESOURCE_EXHAUSTED/i.test(raw.toString())); }
-            if (t === 'interaction.requires_reconnection') return ws.close();
+            if (t === 'interaction.requires_reconnection') { log('upstream-reconnect-request'); return ws.close(); }
+            if (['function_call', 'output.interrupted', 'interaction.status_update'].includes(t)) log('upstream-event', t + ':' + (e.status || e.name || ''));
             if (t === 'interaction.created' || t === 'interaction.connected') {
               id = e.interaction_id || id;
               ready = true;
@@ -217,6 +218,13 @@ export function gateway(
             );
           if (studio) return stop();
           const e = JSON.parse(raw);
+          if (e.event_type === 'recover') {
+            if (!id || resumed) return stop();
+            log('client-recovery-request');
+            ready = false;
+            upstream.close();
+            return;
+          }
           if (e.event_type !== 'function_result' || e.name !== 'clinic_turn')
             return stop();
           if (!locked && ['si-LK', 'en-US'].includes(e.result?.language)) {
@@ -235,6 +243,7 @@ export function gateway(
               }),
             );
           }
+          log('tool-result', e.name);
           upstream.send(JSON.stringify(e));
         } catch {
           stop();
