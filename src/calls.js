@@ -96,7 +96,7 @@ export async function monitorCalls(
         continue;
       }
       detectedAt ??= performance.now();
-      if (!attempted && !preparedLive && ai?.live && ai?.clinic && ai?.speechToken && speech?.bilingual && greeting) preparedLive = prepareLive(ai.speechToken);
+      if (!attempted && !preparedLive && ai?.live && ai?.speechToken && speech?.bilingual && greeting) preparedLive = prepareLive(ai.speechToken, !ai.clinic);
       if (attempted) continue;
       // Resolve the nested prompt selector just once. Resolving it again inside
       // locator.press used up the entire input timeout on large chat pages.
