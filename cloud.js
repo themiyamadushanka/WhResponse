@@ -45,9 +45,9 @@ if (ai && process.env.USE_GEMINI === '1') {
 delete process.env.GEMINI_API_KEY;
 if (hospital && process.env.CLINIC_INTERPRETER === 'gemini')
   ai.intentToken = process.env.TTS_BEARER_TOKEN?.trim();
-const geminiSpeech = hospital && (process.env.CLINIC_SPEECH || process.env.CLINIC_INTERPRETER) === 'gemini';
+const geminiSpeech = ai && (!hospital || (process.env.CLINIC_SPEECH || process.env.CLINIC_INTERPRETER) === 'gemini');
 if (geminiSpeech && process.env.TTS_BEARER_TOKEN?.trim()) ai.speechToken = process.env.TTS_BEARER_TOKEN.trim();
-if (ai?.speechToken && process.env.CLINIC_LIVE !== '0') ai.live = true;
+if (hospital && ai?.speechToken && process.env.CLINIC_LIVE !== '0') ai.live = true;
 configureSinhalaTts(process.env.TTS_BEARER_TOKEN);
 delete process.env.TTS_BEARER_TOKEN;
 const speechKey = process.env.AZURE_SPEECH_KEY?.trim();
