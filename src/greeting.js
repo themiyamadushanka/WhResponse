@@ -275,12 +275,12 @@ export async function handleSpeech({
         replyTurn = callerTurn;
         replyStart = turnStart;
         if (clinic) return clinic.answer(messages.at(-1).content, language, signal);
-        const azure = () => azureAsk(config, messages, signal, delta);
-        if (!ai.geminiKey) return azure();
+        const azure = () => { log('[AI] Azure text'); return azureAsk(config, messages, signal, delta); };
+        if (!ai.geminiKey) { log('[AI] Azure text: Gemini key not configured'); return azure(); }
         return route(
           'text',
           signal,
-          3000,
+          6000,
           async (attempt) => {
             const answer = await geminiText(ai.geminiKey, messages, attempt);
             log('[AI] Gemini text');
