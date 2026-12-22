@@ -64,3 +64,16 @@ test('authenticated audio, one upstream per call, tools, reconnect and isolation
     await once(peer, 'close');
   }
 });
+
+import { spawn } from 'node:child_process';
+test('production health response includes version before committing headers', {timeout:5000}, async t=>{
+ const server=spawn(process.execPath,['server.js'],{env:{PORT:'38924'},cwd:import.meta.dirname});
+ t.after(()=>server.kill());
+ await once(server.stdout,'data');
+ for(const method of ['HEAD','GET']){
+   const res=await fetch('http://127.0.0.1:38924/healthz',{method});
+   assert.equal(res.status,200);
+   assert.equal(res.headers.get('x-whresponse-version'),'1.2.0');
+   await res.text();
+ }
+});

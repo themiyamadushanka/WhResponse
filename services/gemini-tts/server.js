@@ -70,8 +70,8 @@ const server = createServer(async (req, res) => {
     return res.end(req.method === 'HEAD' ? undefined : browserPage);
   }
   if (['GET', 'HEAD'].includes(req.method) && req.url === '/healthz') {
-    res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.setHeader('X-WhResponse-Version','1.2.0');
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
     return res.end('ok\n');
   }
   const stream = req.url === '/tts/stream';
