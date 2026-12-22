@@ -339,7 +339,7 @@ export async function handleSpeech({
               playback,
               idlePrompt || geminiSpeech || !clinic ? undefined : replyStart,
               !reusable,
-              Boolean(geminiSpeech || !clinic),
+              Boolean(geminiSpeech || (!clinic && !reusable)),
             )
           : null;
       playback.throwIfAborted();
