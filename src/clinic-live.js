@@ -149,6 +149,7 @@ export function liveSession({
         lastVoice = performance.now() - 520;
         if (ready && turn > handled) arm(12000, 'turn-timeout');
       },
+      { speaking: () => Boolean(player) },
     );
     mic.on('error', stop).on('close', stop);
     mic.stdout.on('error', stop).on('data', (data) => {
@@ -230,7 +231,8 @@ export function liveSession({
             break;
           }
           case 'output.interrupted':
-            flush();
+            if (!player || turn > handled) flush();
+            else log('[LIVE] ignored unconfirmed interruption');
             break;
           case 'output.transcript.delta':
             if (e.source === 'user' && e.text) emit('partial', e.text);
