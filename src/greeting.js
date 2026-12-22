@@ -481,10 +481,11 @@ export async function handleSpeech({
           return audio;
         },
         locale: () => inputLocale,
+        speaking: () => Boolean(currentReply),
         onSpeech: () => {
           clearIdle();
           if (earlyListen) welcome.abort();
-          interrupt('speech');
+          // Wait for recognized speech before interrupting fallback playback.
         },
         onMiss: () => {
           log('[STT] No recognizable speech');
