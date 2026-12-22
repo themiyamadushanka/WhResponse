@@ -74,10 +74,10 @@ test('live audio requires speech and tool result, duplicate calls do not replay,
   event({ event_type: 'ready' });
   audio();
   assert.equal(writes, 0);
-  const speech = () =>
+  const speech = (frames = 6) =>
     children[0].stdout.emit(
       'data',
-      Buffer.concat([Buffer.alloc(640 * 6, 6), Buffer.alloc(640 * 28)]),
+      Buffer.concat([Buffer.alloc(640 * frames, 6), Buffer.alloc(640 * 28)]),
     );
   speech();
   const tool = {
@@ -94,6 +94,8 @@ test('live audio requires speech and tool result, duplicate calls do not replay,
   audio();
   assert.equal(writes, 2);
   speech();
+  assert.equal(children[1].killed, undefined, 'short noise must not interrupt playback');
+  speech(12);
   assert.ok(children[1].killed);
   audio();
   assert.equal(writes, 2);
