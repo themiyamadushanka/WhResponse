@@ -55,6 +55,10 @@ export function prepareLive(token, general = false) {
     handshakeTimeout: 12000, maxPayload: 524288, perMessageDeflate: false,
   });
   ws.on('error', (e) => console.warn('[LIVE] prepare-error', e.code || e.name));
+  if (general) {
+    ws.on('message', (raw, binary) => { if (!binary) { try { if (JSON.parse(raw).event_type === 'ready') ws.preReady = true; } catch {} } });
+    ws.once('open', () => ws.send(JSON.stringify({event_type:'activate'})));
+  }
   return ws;
 }
 
@@ -81,7 +85,7 @@ export function liveSession({
   return new Promise((resolve) => {
     const ws = prepared && prepared.readyState < 2 ? prepared : dial();
     const began = Date.now();
-    const activate = () => { if (ws === prepared) ws.send(JSON.stringify({event_type:'activate'})); log('[LIVE] WebSocket connected', Date.now()-began); };
+    const activate = () => { if (ws === prepared && !general) ws.send(JSON.stringify({event_type:'activate'})); log('[LIVE] WebSocket connected', Date.now()-began); };
     if (ws.readyState === 1) activate(); else ws.once('open', activate);
     const controller = new AbortController();
     const mic = start('parec', [
@@ -94,7 +98,7 @@ export function liveSession({
     ]);
     let pendingAudio, pendingReply;
     let player,
-      ready = false,
+      ready = Boolean(ws.preReady),
       started = false,
       allowed = false,
       turn = 0,
@@ -145,7 +149,7 @@ export function liveSession({
       idle = setTimeout(stop, 45000);
     }
     signal.addEventListener('abort', stop, { once: true });
-    arm(16000, 'initial-ready-timeout');
+    if (ready) { activity(); log('[LIVE] Ready (preconnected)'); } else arm(16000, 'initial-ready-timeout');
     const feed = segment(
       () => {
         turn++;
