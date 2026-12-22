@@ -152,7 +152,7 @@ export function channelSession(store, config, extract = interpret, render = natu
   function confirming() {
     return pending && !heard;
   }
-  async function answer(text, locale, signal) {
+  async function answer(text, locale, signal, liveIntent) {
     requestedRepeat = false;
     shareable = undefined;
     const turn = sequence;
@@ -172,7 +172,7 @@ export function channelSession(store, config, extract = interpret, render = natu
     };
     let input;
     try {
-      input = await extract(config, text, { ...state }, dates, signal, context);
+      input = liveIntent ?? await extract(config, text, { ...state }, dates, signal, context);
       signal.throwIfAborted();
       if (!input || typeof input !== 'object' || Array.isArray(input))
         throw Error('Invalid intent');
@@ -193,9 +193,9 @@ export function channelSession(store, config, extract = interpret, render = natu
       config.onLanguage &&
       ['si-LK', 'en-US'].includes(input.requestedLanguage)
     ) {
-      locale = input.requestedLanguage;
+      const selected = config.onLanguage(input.requestedLanguage);
+      locale = ['si-LK','en-US'].includes(selected) ? selected : input.requestedLanguage;
       si = locale === 'si-LK';
-      config.onLanguage(locale);
     }
     const switching = input.intent === 'switch';
     const prefixLanguage = switching ? languageAcknowledgement(locale) + ' ' : '';

@@ -1,4 +1,4 @@
-# WhResponse 1.0.2
+# WhResponse 1.2.0
 
 WhResponse answers WhatsApp Web voice calls on a Linux host. It can play a greeting, transcribe callers with Azure Speech and speak AI replies in Sinhala or English. Hospital booking is an [optional demo](extras/hospital/README.md).
 

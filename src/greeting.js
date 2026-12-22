@@ -1,3 +1,4 @@
+import { liveSession } from './clinic-live.js';
 import { hasSinhalaTts, remoteSinhalaTts, warmSinhala } from './remote-sinhala-tts.js';
 import { languageSelector } from './language.js';
 import { geminiText, geminiVoice, failover } from './gemini.js';
@@ -161,7 +162,8 @@ export async function handleSpeech({
   synthesize = synthesizeGreeting,
   play = playGreeting,
   recognize = transcribe,
-  settleMs = 250,
+  connectLive = liveSession,
+  settleMs = 40,
   ringStart,
   log = console.log,
 }) {
@@ -181,7 +183,14 @@ export async function handleSpeech({
   if (greeting && !earlyListen) await greet(signal);
   if (signal.aborted) return;
   if (!earlyListen) report('Connected, listening for speech');
-  const selectLanguage = languageSelector(speech?.language);
+  const detect = languageSelector(speech?.language);
+  let locked,
+    live = Boolean(ai?.live && geminiSpeech && earlyListen);
+  function selectLanguage(text, detected) {
+    if (!ai?.clinic) return detect(text, detected);
+    if (!locked && /\p{L}/u.test(text)) locked = detect(text, detected);
+    return locked || inputLocale;
+  }
   const route = failover(log);
   const azureAsk = ask || streamReply;
   let callerTurn = 0,
@@ -247,6 +256,7 @@ export async function handleSpeech({
           replyLocale = selectLanguage(locale === 'si-LK' ? 'Sinhala' : 'English', locale);
           inputLocale = replyLocale;
           log('[Language] Caller selected', replyLocale);
+          return replyLocale;
         }
       : undefined,
   });
@@ -396,8 +406,66 @@ export async function handleSpeech({
       .finally(() => {
         if (signal.aborted || callerTurn) return;
         report('Connected, listening for speech');
-        armIdle();
+        if (!live) armIdle();
       });
+  }
+  let recovery;
+  if (live) {
+    report('Connected, starting Gemini Live');
+    try {
+      recovery = await connectLive({
+        signal,
+        token: geminiSpeech,
+        emit,
+        log,
+        onSpeech() {
+          welcome.abort();
+          clearIdle();
+          currentReply?.abort();
+          clinic.received();
+          callerTurn++;
+        },
+        async onTurn(args, stop) {
+          const { text, language, intent, doctor, date, time, name, period } = args;
+          inputLocale = selectLanguage(language === 'si-LK' ? 'Sinhala' : 'English', language);
+          lastLocale = inputLocale;
+          emit('user', text);
+          log('[USER]', text);
+          report('Connected, Gemini Live ' + inputLocale);
+          const fields = { intent, doctor, date, time, name, period };
+          for (const item of Object.values(fields))
+            if (item != null && (typeof item !== 'string' || item.length > 120))
+              throw Error('Invalid clinic field');
+          replyTurn = callerTurn;
+          // Independently check consent using the existing interpreter before writing.
+          const reply = await clinic.answer(
+            text,
+            inputLocale,
+            stop,
+            intent === 'confirm' ? undefined : fields,
+          );
+          stop.throwIfAborted();
+          if (replyTurn !== callerTurn) return { localPlayback: true };
+          log('[AI]', reply);
+          emit('reply', reply);
+          lastSpoken = reply;
+          const localPlayback = clinic.confirming() || clinic.shouldHangup(reply);
+          if (localPlayback) await speakReply(reply, inputLocale);
+          return { language: inputLocale, reply, localPlayback };
+        },
+      });
+    } catch (error) {
+      log('[LIVE] Unavailable', error.name);
+    }
+    live = false;
+    if (signal.aborted) return;
+    log('[LIVE] Using standard speech pipeline');
+    report('Connected, listening for speech');
+    if (recovery?.reply) {
+      void speakReply(recovery.reply, inputLocale)
+        .catch(() => {})
+        .finally(() => armIdle());
+    } else armIdle();
   }
   await keepListening({
     signal,
@@ -405,6 +473,11 @@ export async function handleSpeech({
       (geminiSpeech && recognize === transcribe ? listenTurns : recognize)({
         ...speech,
         token: geminiSpeech,
+        takePending: () => {
+          const audio = recovery?.audio;
+          recovery = undefined;
+          return audio;
+        },
         locale: () => inputLocale,
         onSpeech: () => {
           clearIdle();
@@ -427,9 +500,7 @@ export async function handleSpeech({
           } else armIdle(true);
         },
         signal,
-        phrases: booking
-          ? [...booking.clinicPhrases, 'Sinhala', 'English', 'සිංහල', 'ඉංග්‍රීසි']
-          : [],
+        phrases: booking ? [...booking.clinicPhrases, 'Sinhala', 'English', 'සිංහල', 'ඉංග්‍රීසි'] : [],
         onPartial: ai
           ? (text) => {
               if (!signal.aborted) {

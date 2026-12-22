@@ -1,0 +1,267 @@
+import WebSocket from 'ws';
+import { spawn } from 'node:child_process';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { segment } from './voice-input.js';
+
+// One VPS, one linked account, one project budget. Count reconnects conservatively.
+export function budget(dir = join(homedir(), '.local/share/whresponse'), clock = Date.now) {
+  const path = join(dir, 'live-budget.json');
+  let ledger = { starts: [], tokens: [] };
+  try {
+    ledger = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+  function save() {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(path + '.tmp', JSON.stringify(ledger), { mode: 0o600 });
+    renameSync(path + '.tmp', path);
+  }
+  function update(tokens = 0) {
+    const now = clock();
+    const day = new Date(now).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
+    if (day !== ledger.day) {
+      ledger.day = day;
+      ledger.count = 0;
+    }
+    ledger.starts = ledger.starts.filter((t) => now - t < 60000);
+    ledger.tokens = ledger.tokens.filter(([t]) => now - t < 60000);
+    if (tokens > 0) ledger.tokens.push([now, tokens]);
+    const used = ledger.tokens.reduce((s, [, n]) => s + n, 0);
+    const ok =
+      used < 52000 &&
+      (tokens > 0 || (ledger.count < 20 && ledger.starts.length < 4 && !(ledger.retry > now)));
+    if (ok && !tokens) {
+      ledger.starts.push(now);
+      ledger.count++;
+    }
+    save();
+    return ok;
+  }
+  return {
+    update,
+    cooldown() {
+      ledger.retry = clock() + 60000;
+      save();
+    },
+  };
+}
+
+export function liveSession({
+  signal,
+  token,
+  onSpeech,
+  onTurn,
+  emit,
+  log = console.log,
+  quota = budget(),
+  start = spawn,
+  dial = () =>
+    new WebSocket('wss://whresponse-gemini-tts.onrender.com/v1/live', {
+      headers: { Authorization: 'Bearer ' + token },
+      handshakeTimeout: 3500,
+      maxPayload: 524288,
+      perMessageDeflate: false,
+    }),
+}) {
+  if (signal.aborted || !quota.update()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const ws = dial();
+    const controller = new AbortController();
+    const mic = start('parec', [
+      '--raw',
+      '--rate=16000',
+      '--channels=1',
+      '--format=s16le',
+      '--latency-msec=40',
+      '--device=wa_out.monitor',
+    ]);
+    let pendingAudio, pendingReply;
+    let player,
+      ready = false,
+      started = false,
+      allowed = false,
+      turn = 0,
+      handled = 0,
+      buffer = [],
+      size = 0,
+      deadline,
+      idle,
+      lastVoice;
+    const results = new Map();
+    const arm = (ms) => {
+      clearTimeout(deadline);
+      deadline = setTimeout(stop, ms);
+    };
+    function flush() {
+      allowed = false;
+      player?.kill();
+      player = undefined;
+    }
+    function stop() {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      clearTimeout(deadline);
+      clearTimeout(idle);
+      signal.removeEventListener('abort', stop);
+      mic.kill();
+      flush();
+      ws.terminate();
+      resolve(
+        signal.aborted
+          ? undefined
+          : { audio: turn > handled ? pendingAudio : undefined, reply: pendingReply },
+      );
+    }
+    function activity() {
+      clearTimeout(idle);
+      idle = setTimeout(stop, 45000);
+    }
+    signal.addEventListener('abort', stop, { once: true });
+    arm(4500);
+    const feed = segment(
+      () => {
+        turn++;
+        pendingAudio = pendingReply = undefined;
+        if (ready) clearTimeout(deadline);
+        flush();
+        activity();
+        onSpeech();
+      },
+      (body) => {
+        if (turn > handled) pendingAudio = body;
+        lastVoice = performance.now() - 520;
+        if (ready && turn > handled) arm(5500);
+      },
+    );
+    mic.on('error', stop).on('close', stop);
+    mic.stdout.on('error', stop).on('data', (data) => {
+      if (controller.signal.aborted) return;
+      feed(data);
+      if (!ready) {
+        if ((size += data.length) > 160000) return stop();
+        buffer.push(data);
+      } else if (ws.readyState === 1 && ws.bufferedAmount < 64000) ws.send(data);
+      else stop();
+    });
+    ws.on('error', stop);
+    ws.on('close', (code) => {
+      if (code === 1013)
+        try {
+          quota.cooldown();
+        } catch {}
+      stop();
+    });
+    const send = (obj) => {
+      if (ws.readyState === 1) ws.send(JSON.stringify(obj));
+    };
+    ws.on('message', async (raw, binary) => {
+      if (controller.signal.aborted) return;
+      try {
+        if (binary) {
+          if (!allowed) return;
+          activity();
+          if (!started) {
+            started = true;
+            pendingReply = undefined;
+            clearTimeout(deadline);
+            if (lastVoice)
+              log('[LIVE] voice-end-to-player-ms', Math.round(performance.now() - lastVoice));
+          }
+          if (!player) {
+            const child = (player = start('pacat', [
+              '--playback',
+              '--raw',
+              '--rate=24000',
+              '--channels=1',
+              '--format=s16le',
+              '--latency-msec=120',
+              '--device=wa_mic',
+            ]));
+            const failed = () => {
+              if (child === player) stop();
+            };
+            child.on('error', failed).on('close', failed);
+            child.stdin.on('error', failed);
+          }
+          if (player.stdin.writableLength + raw.length > 768000) return stop();
+          player.stdin.write(raw);
+          return;
+        }
+        const e = JSON.parse(raw);
+        switch (e.event_type) {
+          case 'ready':
+            clearTimeout(deadline);
+            ready = true;
+            activity();
+            for (const chunk of buffer) ws.send(chunk);
+            buffer = [];
+            size = 0;
+            if (turn > handled) arm(5500);
+            log('[LIVE] Ready');
+            break;
+          case 'resume_needed':
+            ready = false;
+            flush();
+            arm(3000);
+            if (!quota.update()) return stop();
+            send({ event_type: 'resume' });
+            break;
+          case 'usage_update': {
+            const n = Number(e.usage?.total_tokens ?? e.usage?.total_token_count ?? e.total_tokens);
+            if (n > 0 && !quota.update(n)) stop();
+            break;
+          }
+          case 'output.interrupted':
+            flush();
+            break;
+          case 'output.transcript.delta':
+            if (e.source === 'user' && e.text) emit('partial', e.text);
+            break;
+          case 'function_call': {
+            if (e.name !== 'clinic_turn' || !e.call_id) return stop();
+            if (results.has(e.call_id)) {
+              send(results.get(e.call_id));
+              return;
+            }
+            const id = turn;
+            const response = {
+              event_type: 'function_result',
+              call_id: e.call_id,
+              name: e.name,
+              result: { localPlayback: true },
+            };
+            results.set(e.call_id, response);
+            if (results.size > 64) results.delete(results.keys().next().value);
+            if (id <= handled) {
+              send(response);
+              return;
+            }
+            clearTimeout(deadline);
+            const args = typeof e.arguments === 'string' ? JSON.parse(e.arguments) : e.arguments;
+            if (!args?.text?.trim() || !['en-US', 'si-LK'].includes(args.language)) return stop();
+            handled = id;
+            pendingAudio = undefined;
+            const result = await onTurn(args, controller.signal);
+            if (controller.signal.aborted) return;
+            if (id === turn) {
+              response.result = result;
+              started = false;
+              allowed = !result.localPlayback;
+              if (allowed) {
+                pendingReply = result.reply;
+                arm(4000);
+              }
+            }
+            send(response);
+            break;
+          }
+        }
+      } catch {
+        stop();
+      }
+    });
+  });
+}

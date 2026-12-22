@@ -124,7 +124,7 @@ export async function listenTurns(options) {
   const stop = AbortSignal.any([signal, local.signal]);
   let queue = Promise.resolve(),
     count = 0;
-  const feed = segment(onSpeech, (body) => {
+  const enqueue = (body) => {
     if (count >= 4) {
       console.warn('[STT] Backlog full');
       return;
@@ -144,7 +144,10 @@ export async function listenTurns(options) {
       .finally(() => {
         count--;
       });
-  });
+  };
+  const feed = segment(onSpeech, enqueue);
+  const pending = options.takePending?.();
+  if (pending) enqueue(pending);
   const close = () => child.kill();
   signal.addEventListener('abort', close, { once: true });
   try {

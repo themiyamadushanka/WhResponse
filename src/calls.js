@@ -52,7 +52,7 @@ function waitForPrompt() {
       clearTimeout(timer);
       resolve();
     }
-    const timer = setTimeout(finish, 750);
+    const timer = setTimeout(finish, 300);
     observer.observe(document, { subtree: true, childList: true, attributeFilter: ['aria-label'] });
   });
 }
@@ -81,7 +81,7 @@ export async function monitorCalls(
   report(waiting);
   while (!page.isClosed()) {
     if (detectedAt || interval < 225 || selectors)
-      await delay(Math.min(interval, detectedAt && !attempted ? 60 : 225));
+      await delay(Math.min(interval, detectedAt && !attempted ? 25 : 150));
     if (page.isClosed()) break;
     try {
       if (!(await incoming.count())) {
@@ -92,13 +92,15 @@ export async function monitorCalls(
         continue;
       }
       detectedAt ??= performance.now();
-      if (attempted || (await activeCall())) continue;
-      if ((await answer.count()) !== 1) {
+      if (attempted) continue;
+      const [active, count] = await Promise.all([activeCall(), answer.count()]);
+      if (active) continue;
+      if (count !== 1) {
         report('Incoming call detected, waiting for a unique answer button');
         continue;
       }
       report('Answering incoming call');
-      await page.bringToFront();
+
       // Snapshot the live matches. A transient prompt can disappear between
       // detection and inspection, so retry on the next tick without auto-wait.
       const target = await answer.evaluateAll((matches) => {
@@ -122,8 +124,8 @@ export async function monitorCalls(
       console.log('[TIMING] detected-to-answer-ms', Math.round(performance.now() - detectedAt));
       // Native controls support keyboard activation even during animation.
       // For custom controls use Playwright's checked pointer input.
-      if (target.native) await answer.press('Enter', { timeout: 1500 });
-      else await answer.click({ timeout: 3000 });
+      if (target.native) await answer.press('Enter', { timeout: 300 });
+      else await answer.click({ timeout: 400 });
       attempted = true;
       report('Answer input sent, checking for active call');
       let previousCheck;
@@ -147,7 +149,7 @@ export async function monitorCalls(
           report('Answer unconfirmed, no visible hangup control');
           break;
         }
-        await delay(Math.min(interval, 90));
+        await delay(Math.min(interval, 40));
       }
       if (!attempted || page.isClosed() || !(await activeCall())) continue;
       console.log('[TIMING] detected-to-active-ms', Math.round(performance.now() - detectedAt));
@@ -206,7 +208,7 @@ export async function monitorCalls(
       attempted = false;
       report(waiting);
     } catch (error) {
-      await delay(150);
+      await delay(detectedAt ? 30 : 150);
       if (!page.isClosed()) report('Call monitoring error - ' + error.message.split('\n')[0]);
     }
   }

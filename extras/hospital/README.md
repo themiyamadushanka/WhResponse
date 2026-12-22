@@ -100,3 +100,33 @@ trigger Azure recognition on the same clip. English mode uses Azure.
 Gemini Sinhala TTS has its own five-second deadline starting after reply
 generation. Set `CLINIC_SPEECH=azure` to restore the standard input and
 voice policy. Restart the service after changing the file.
+
+### Gemini Live in 1.2.0
+
+For demo calls with consenting testers, set these in the VPS .env alongside
+your existing Render TTS_BEARER_TOKEN and Azure fallback credentials.
+
+```dotenv
+CLINIC_INTERPRETER=gemini
+CLINIC_SPEECH=gemini
+CLINIC_LIVE=1
+```
+
+Hospital mode with Gemini speech defaults to Live. Set CLINIC_LIVE=0 and
+restart when idle to revert to per-turn speech. The first language choice
+lasts for the whole hospital call, including fallback. General mode is unchanged.
+
+The VPS streams caller audio through the authenticated Render /v1/live
+WebSocket to Google during the call. Live uses the first configured Render
+key and GEMINI_LIVE_MODEL (default gemini-live-1). Use synthetic patient data.
+Free tier inputs may be used for product improvement. Transcripts may appear
+in VPS logs. Booking decisions remain on the VPS. Readbacks and farewells
+use the existing local playback path to verify completion.
+
+One instance serves one call at a time. The VPS stores nonsecret counters in
+~/.local/share/whresponse/live-budget.json. Limits are four starts per rolling
+minute, twenty per Pacific day including resume attempts, and a 52,000 token
+guard when usage is reported. These local estimates cannot measure other
+clients sharing a project. Provider limits still apply. Cold starts, rejected
+sessions and timeouts fall back to the standard pipeline. Check the service
+journal for [LIVE] Ready, voice-end-to-player-ms and fallback messages.
