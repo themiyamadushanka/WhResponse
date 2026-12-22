@@ -148,6 +148,13 @@ Write amounts and times as spoken words. Use punctuation for natural pauses. Avo
         try {
           const started = performance.now();
           emit('start', '');
+          if (!config?.clinic && languageOnly(user.content)) {
+            const ack = languageAcknowledgement(replyLanguage);
+            log('[Language] Local acknowledgement', replyLanguage);
+            emit('reply', ack);
+            await speak(ack, replyLanguage);
+            continue;
+          }
           const prompt = instruction(replyLanguage);
           if (!config?.clinic) {
             const doc = await knowledge();
