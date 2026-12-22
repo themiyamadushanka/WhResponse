@@ -1,3 +1,4 @@
+import { gateway } from './live.js';
 import { interpreter } from './intent.js';
 import { createServer } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -70,6 +71,7 @@ const server = createServer(async (req, res) => {
   }
   if (['GET', 'HEAD'].includes(req.method) && req.url === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.setHeader('X-WhResponse-Version','1.2.0');
     return res.end('ok\n');
   }
   const stream = req.url === '/tts/stream';
@@ -212,4 +214,5 @@ const server = createServer(async (req, res) => {
     active.delete(id);
   }
 });
+gateway(server, req => Boolean(TTS_BEARER_TOKEN) && authorized(req), keys[0]);
 server.listen(Number(PORT), '0.0.0.0', () => console.log('[TTS] Ready; configured key slots', keys.length));

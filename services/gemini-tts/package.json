@@ -7,9 +7,14 @@
   },
   "scripts": {
     "start": "node server.js",
-    "build": "tailwindcss -i styles.css -o app.css --content ./index.html --minify"
+    "build": "tailwindcss -i styles.css -o app.css --content ./index.html --minify",
+    "prestart": "test -f node_modules/ws/package.json || npm ci --omit=dev --ignore-scripts --no-audit --no-fund"
   },
   "devDependencies": {
     "tailwindcss": "^3.4.17"
-  }
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "version": "1.2.0"
 }
