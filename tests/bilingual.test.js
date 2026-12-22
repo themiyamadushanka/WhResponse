@@ -78,7 +78,9 @@ test(
     t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 429 }));
     const turns = [
       ['Speak Sinhala', 'en-US'],
+      ['අද කාලගුණය කොහොමද?', 'si-LK'],
       ['ඉංග්‍රීසියෙන් කතා කරන්න', 'si-LK'],
+      ['What is the weather?', 'en-US'],
     ];
     let next;
     await handleSpeech({
@@ -109,9 +111,12 @@ test(
     assert.equal(fetch.mock.calls.length, 2);
     assert.match(messages[0][0].content, /Answer in si-LK/);
     assert.match(messages[1][0].content, /Answer in en-US/);
-    assert.equal(messages[1][1].content, 'Speak Sinhala');
+    assert.equal(messages[1][1].content, 'අද කාලගුණය කොහොමද?');
+    assert.equal(messages.length, 2);
     assert.match(voices[0], /^si-LK/);
-    assert.match(voices[1], /^en-US/);
+    assert.match(voices[1], /^si-LK/);
+    assert.match(voices[2], /^en-US/);
+    assert.match(voices[3], /^en-US/);
   },
 );
 
