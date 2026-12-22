@@ -144,7 +144,7 @@ export function gateway(
                         today
                       : instruction + ' Today is ' + today,
                     tools: studio ? undefined : [tool],
-                    generation_config: { thinking_level: 'low' },
+                    generation_config: { thinking_level: 'low', speech_config: [{ voice: 'Kore' }] },
                   },
             ),
           );
