@@ -49,7 +49,17 @@ export function budget(dir = join(homedir(), '.local/share/whresponse'), clock =
   };
 }
 
+export function prepareLive(token) {
+  const ws = new WebSocket('wss://whresponse-gemini-tts.onrender.com/v1/live?prepare=1', {
+    headers: { Authorization: 'Bearer ' + token },
+    handshakeTimeout: 12000, maxPayload: 524288, perMessageDeflate: false,
+  });
+  ws.on('error', (e) => console.warn('[LIVE] prepare-error', e.code || e.name));
+  return ws;
+}
+
 export function liveSession({
+  prepared,
   signal,
   token,
   onSpeech,
@@ -61,14 +71,17 @@ export function liveSession({
   dial = () =>
     new WebSocket('wss://whresponse-gemini-tts.onrender.com/v1/live', {
       headers: { Authorization: 'Bearer ' + token },
-      handshakeTimeout: 3500,
+      handshakeTimeout: 12000,
       maxPayload: 524288,
       perMessageDeflate: false,
     }),
 }) {
-  if (signal.aborted || !quota.update()) return Promise.resolve();
+  if (signal.aborted || !quota.update()) { prepared?.terminate(); return Promise.resolve(); }
   return new Promise((resolve) => {
-    const ws = dial();
+    const ws = prepared && prepared.readyState < 2 ? prepared : dial();
+    const began = Date.now();
+    const activate = () => { if (ws === prepared) ws.send(JSON.stringify({event_type:'activate'})); log('[LIVE] WebSocket connected', Date.now()-began); };
+    if (ws.readyState === 1) activate(); else ws.once('open', activate);
     const controller = new AbortController();
     const mic = start('parec', [
       '--raw',
@@ -91,17 +104,18 @@ export function liveSession({
       idle,
       lastVoice;
     const results = new Map();
-    const arm = (ms) => {
+    const arm = (ms, reason = 'response-timeout') => {
       clearTimeout(deadline);
-      deadline = setTimeout(stop, ms);
+      deadline = setTimeout(() => stop(reason), ms);
     };
     function flush() {
       allowed = false;
       player?.kill();
       player = undefined;
     }
-    function stop() {
+    function stop(reason = 'ended') {
       if (controller.signal.aborted) return;
+      log('[LIVE] stop', typeof reason === 'string' ? reason : reason?.code || reason?.name || 'event', 'elapsed-ms', Date.now()-began);
       controller.abort();
       clearTimeout(deadline);
       clearTimeout(idle);
@@ -120,7 +134,7 @@ export function liveSession({
       idle = setTimeout(stop, 45000);
     }
     signal.addEventListener('abort', stop, { once: true });
-    arm(4500);
+    arm(16000, 'initial-ready-timeout');
     const feed = segment(
       () => {
         turn++;
@@ -133,7 +147,7 @@ export function liveSession({
       (body) => {
         if (turn > handled) pendingAudio = body;
         lastVoice = performance.now() - 520;
-        if (ready && turn > handled) arm(5500);
+        if (ready && turn > handled) arm(12000, 'turn-timeout');
       },
     );
     mic.on('error', stop).on('close', stop);
@@ -141,18 +155,19 @@ export function liveSession({
       if (controller.signal.aborted) return;
       feed(data);
       if (!ready) {
-        if ((size += data.length) > 160000) return stop();
+        if ((size += data.length) > 640000) return stop();
         buffer.push(data);
       } else if (ws.readyState === 1 && ws.bufferedAmount < 64000) ws.send(data);
       else stop();
     });
     ws.on('error', stop);
     ws.on('close', (code) => {
+      log('[LIVE] websocket-close', code);
       if (code === 1013)
         try {
           quota.cooldown();
         } catch {}
-      stop();
+      stop('websocket-close-' + code);
     });
     const send = (obj) => {
       if (ws.readyState === 1) ws.send(JSON.stringify(obj));
@@ -199,13 +214,13 @@ export function liveSession({
             for (const chunk of buffer) ws.send(chunk);
             buffer = [];
             size = 0;
-            if (turn > handled) arm(5500);
+            if (turn > handled) arm(12000, 'turn-timeout');
             log('[LIVE] Ready');
             break;
           case 'resume_needed':
             ready = false;
             flush();
-            arm(3000);
+            arm(10000, 'resume-timeout');
             if (!quota.update()) return stop();
             send({ event_type: 'resume' });
             break;
@@ -252,15 +267,15 @@ export function liveSession({
               allowed = !result.localPlayback;
               if (allowed) {
                 pendingReply = result.reply;
-                arm(4000);
+                arm(10000, 'audio-timeout');
               }
             }
             send(response);
             break;
           }
         }
-      } catch {
-        stop();
+      } catch (error) {
+        stop('message-' + error.name);
       }
     });
   });
