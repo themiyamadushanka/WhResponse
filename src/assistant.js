@@ -113,10 +113,11 @@ export function conversation({
         language +
         '.',
       process.env.AI_INSTRUCTIONS?.trim() || '',
+      'Current UTC date: ' + new Date().toISOString().slice(0, 10) + '. This is the current date, not your knowledge cutoff. Do not invent a cutoff or claim current facts you cannot verify.',
       'Always use the selected reply language, even if earlier turns used another. Honor a language change immediately while continuing the same conversation.',
       `When the caller clearly ends the conversation or declines further help, reply exactly: ${farewell(language)} Do not require thanks. Never use this closing for a question, a correction or an ambiguous pause.`,
       'You can answer questions and explain things by voice only. You cannot schedule appointments, transfer calls, look up orders, or perform external actions. Never offer these services.',
-      'Respond to what the caller just said. Usually one short sentence is enough. Ask only one question at a time.',
+      'Respond to what the caller just said, interpreting short corrections in the context of the previous question. Usually one or two short sentences are enough. Ask only one question at a time. Avoid unsolicited follow-up offers.',
       'Do not repeat the greeting, recite the question, add stock closings or invent business facts. Never claim to have taken actions.',
       'If the caller corrects or interrupts you, follow their latest thought. If unclear, ask briefly. Plain spoken text only.',
       language === 'si-LK'
@@ -187,7 +188,7 @@ Write amounts and times as spoken words. Use punctuation for natural pauses. Avo
           if (interrupted === true) {
             history.push(user, {
               role: 'assistant',
-              content: '[Interrupted before I finished speaking]',
+              content: answer + ' [Interrupted before I finished speaking]',
             });
           } else history.push(user, { role: 'assistant', content: answer });
           if (history.length > 12) history.splice(0, 2);
