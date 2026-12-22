@@ -72,7 +72,7 @@ export function gateway(
     const studio = /^\/studio\/live\/(si|en)$/.exec(req.url)?.[1];
     const allowed = studio
       ? req.headers.origin === 'https://' + req.headers.host && validCookie(req)
-      : ['/v1/live', '/v1/live?prepare=1'].includes(req.url) && authorized(req);
+      : ['/v1/live', '/v1/live?prepare=1', '/v1/live/general', '/v1/live/general?prepare=1'].includes(req.url) && authorized(req);
     if (!key || !allowed) return socket.destroy();
     if (
       [...wss.clients].some((c) => c.studio === Boolean(studio)) ||
@@ -81,7 +81,8 @@ export function gateway(
       return socket.end('HTTP/1.1 503 Busy\r\nConnection: close\r\n\r\n');
     wss.handleUpgrade(req, socket, head, (client) => {
       client.studio = Boolean(studio);
-      const prepared = req.url === '/v1/live?prepare=1';
+      const general = req.url.startsWith('/v1/live/general');
+      const prepared = req.url.endsWith('?prepare=1');
       const began = Date.now();
       let activated = !prepared;
       const log = (event, detail = '') => console.log('[LIVE]', event, detail, 'elapsed-ms', Date.now() - began);
@@ -142,8 +143,8 @@ export function gateway(
                           : 'English') +
                         ' throughout this session. Understand mixed language, keep your replies in the selected language. No access to booking systems. Today is ' +
                         today
-                      : instruction + ' Today is ' + today,
-                    tools: studio ? undefined : [tool],
+                      : general ? 'You are a friendly general AI phone assistant. Speak natural Sri Lankan Sinhala or English as requested. Keep answers short. Do not invent current facts. Today is ' + today : instruction + ' Today is ' + today,
+                    tools: studio || general ? undefined : [tool],
                     generation_config: { thinking_level: 'low', speech_config: [{ voice: 'Kore' }] },
                   },
             ),
