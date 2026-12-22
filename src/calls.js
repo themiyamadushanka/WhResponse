@@ -93,39 +93,38 @@ export async function monitorCalls(
       }
       detectedAt ??= performance.now();
       if (attempted) continue;
-      const [active, count] = await Promise.all([activeCall(), answer.count()]);
-      if (active) continue;
-      if (count !== 1) {
-        report('Incoming call detected, waiting for a unique answer button');
-        continue;
+      // Resolve the nested prompt selector just once. Resolving it again inside
+      // locator.press used up the entire input timeout on large chat pages.
+      const buttons = await answer.elementHandles();
+      try {
+        if (buttons.length !== 1) {
+          report('Incoming call detected, waiting for a unique answer button');
+          continue;
+        }
+        if (await activeCall()) continue;
+        const [button] = buttons;
+        const target = await button.evaluate((el) => {
+          if (!el.isConnected) return null;
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return {
+            native: el.matches('button,input[type=button]'),
+            disabled: !!el.closest(':disabled,[aria-disabled="true"],[inert]'),
+            covered: !el.contains(hit),
+          };
+        });
+        if (!target) continue;
+        if (target.disabled || target.covered) {
+          report('Answer disabled or covered, waiting for prompt');
+          continue;
+        }
+        report('Answering incoming call');
+        if (target.native) await button.press('Enter', { timeout: 3000 });
+        else await button.click({ timeout: 3000 });
+        console.log('[TIMING] detected-to-answer-ms', Math.round(performance.now() - detectedAt));
+      } finally {
+        for (const button of buttons) void button.dispose().catch(() => {});
       }
-      report('Answering incoming call');
-
-      // Snapshot the live matches. A transient prompt can disappear between
-      // detection and inspection, so retry on the next tick without auto-wait.
-      const target = await answer.evaluateAll((matches) => {
-        if (matches.length !== 1) return null;
-        const [el] = matches;
-        const r = el.getBoundingClientRect();
-        const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-        return {
-          native: el.matches('button,input[type=button]'),
-          disabled: !!el.closest(':disabled,[aria-disabled="true"],[inert]'),
-          covered: !el.contains(hit),
-          modal: !!document.querySelector('dialog[open],[aria-modal=true]'),
-        };
-      });
-      if (!target) continue;
-      console.log('[INPUT]', JSON.stringify(target));
-      if (target.disabled || target.covered) {
-        report('Answer disabled or covered, waiting for prompt');
-        continue;
-      }
-      console.log('[TIMING] detected-to-answer-ms', Math.round(performance.now() - detectedAt));
-      // Native controls support keyboard activation even during animation.
-      // For custom controls use Playwright's checked pointer input.
-      if (target.native) await answer.press('Enter', { timeout: 300 });
-      else await answer.click({ timeout: 400 });
       attempted = true;
       report('Answer input sent, checking for active call');
       let previousCheck;

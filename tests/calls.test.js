@@ -125,3 +125,31 @@ test(
     await task;
   },
 );
+
+test('slow Chromium accepts one trusted input even with a busy focus handler',
+  { skip: !process.env.TEST_CHROMIUM }, async (t) => {
+    const browser = await chromium.launch({ executablePath: process.env.TEST_CHROMIUM });
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    await page.setContent('<main>' + '<div>Chat</div>'.repeat(500) + '</main>');
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML('afterbegin',
+        '<section> <span>Incoming voice call</span><button>Answer</button><button>Decline</button></section>');
+      const button = document.querySelector('button');
+      button.onfocus = () => {
+        const until = performance.now() + 500;
+        while (performance.now() < until) {}
+      };
+      button.onclick = e => {
+        if (e.isTrusted) document.body.innerHTML = '<button>End call</button>';
+      };
+    });
+    const events = [];
+    const task = monitorCalls(page, { report: message => events.push(message) });
+    await page.getByText('End call').waitFor({ timeout: 8000 });
+    await page.close();
+    await task;
+    assert.equal(events.filter(e => e === 'Answering incoming call').length, 1);
+    assert.ok(events.some(e => e.startsWith('Answer input sent')));
+    assert.ok(!events.some(e => e.includes('Timeout')));
+  });
