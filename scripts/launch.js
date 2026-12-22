@@ -40,7 +40,7 @@ if (selected === 'hospital') {
   env.GREETING_VOICE = 'en-US-JennyNeural';
 }
 env.BILINGUAL = bilingual ? '1' : env.BILINGUAL || '0';
-env.USE_GEMINI = selected === 'hospital' && !env.GEMINI_API_KEY ? '0' : String(gemini);
+env.USE_GEMINI = String(gemini);
 env.PRIVATE_DASHBOARD = hosted ? '0' : '1';
 if (hosted) {
   const required = ['QR_PASSWORD', 'AZURE_SPEECH_KEY', 'AZURE_SPEECH_REGION'];
