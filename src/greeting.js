@@ -165,6 +165,7 @@ export async function handleSpeech({
   connectLive = liveSession,
   settleMs = 40,
   ringStart,
+  preparedLive,
   log = console.log,
 }) {
   const geminiSpeech = ai?.clinic && ai.speechToken;
@@ -414,6 +415,7 @@ export async function handleSpeech({
     report('Connected, starting Gemini Live');
     try {
       recovery = await connectLive({
+        prepared: preparedLive,
         signal,
         token: geminiSpeech,
         emit,
