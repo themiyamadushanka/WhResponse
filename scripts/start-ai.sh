@@ -8,8 +8,13 @@ if [[ ${1:-} == --setup-gemini ]]; then
   exec node scripts/setup-gemini.js
 fi
 if [[ ${USE_GEMINI:-} == 1 && -z ${GEMINI_API_KEY:-} && ! -f "$HOME/.config/whresponse/gemini.json" ]]; then
-  read_key GEMINI_API_KEY Gemini
-  export GEMINI_API_KEY
+  if [[ -t 0 ]]; then
+    read_key GEMINI_API_KEY Gemini
+    export GEMINI_API_KEY
+  else
+    echo 'Gemini key missing; using Azure fallback until configured.' >&2
+    export USE_GEMINI=0
+  fi
 fi
 export LOAD_SAVED_AI=0
 if [[ ${1:-} == --setup-ai ]]; then
