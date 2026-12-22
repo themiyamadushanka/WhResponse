@@ -11,7 +11,9 @@ const modes = {
 };
 const [requested, ...args] = process.argv.slice(2);
 const hosted = requested === 'hosted';
-const mode = hosted ? process.env.APP_MODE || 'main' : requested;
+// Existing VPS unit launches hospital; this branch runs the general assistant instead.
+const selected = hosted ? process.env.APP_MODE || 'main' : requested;
+const mode = selected === 'hospital' ? 'gemini' : selected;
 if (!Object.hasOwn(modes, mode)) throw Error('Choose main, hospital, ai, gemini or greet.');
 const [script, bilingual, gemini] = modes[mode];
 const env = { ...process.env };
@@ -32,7 +34,11 @@ if (
   console.error('Choose a port between 1 and 65535 in .env.');
   process.exit(1);
 }
-env.HOSPITAL = mode === 'hospital' ? '1' : '0';
+env.HOSPITAL = '0';
+if (selected === 'hospital') {
+  env.GREETING_TEXT = 'Hello! Welcome to our AI assistant. You can speak in English or Sinhala. ආයුබෝවන්! ඔබට සිංහලෙන් හෝ ඉංග්‍රීසියෙන් කතා කරන්න පුළුවන්.';
+  env.GREETING_VOICE = 'en-US-JennyNeural';
+}
 env.BILINGUAL = bilingual ? '1' : env.BILINGUAL || '0';
 env.USE_GEMINI = String(gemini);
 env.PRIVATE_DASHBOARD = hosted ? '0' : '1';
