@@ -104,8 +104,9 @@ export const commonQuestions = [
   'ඔබට හමුවෙන්න ඕනේ මොන ඩොක්ටර්ද?',
   'රෝගියාගේ නම කියන්න පුළුවන්ද?',
   doctors.map((d) => d.si).join(', ') + '. කාවද හමුවෙන්න ඕනේ?',
-  clarifyDoctor, missedDoctor,
-  ...doctors.map(d => 'ඩොක්ටර් ' + d.si + ' හමුවෙන්න කවදාටද ඕනේ?'),
+  clarifyDoctor,
+  missedDoctor,
+  ...doctors.map((d) => 'ඩොක්ටර් ' + d.si + ' හමුවෙන්න කවදාටද ඕනේ?'),
 ];
 
 export function channelSession(store, config, extract = interpret, render = naturalReply) {
@@ -120,7 +121,10 @@ export function channelSession(store, config, extract = interpret, render = natu
     missedNames = 0,
     lastAction = '',
     history = [];
-  let closing, shareable;
+  let closing,
+    shareable,
+    unclear = 0,
+    requestedRepeat = false;
   let offeredDays = [];
   function nextPhrases() {
     if (lastAction === 'doctor')
@@ -149,6 +153,7 @@ export function channelSession(store, config, extract = interpret, render = natu
     return pending && !heard;
   }
   async function answer(text, locale, signal) {
+    requestedRepeat = false;
     shareable = undefined;
     const turn = sequence;
     let si = locale === 'si-LK';
@@ -201,10 +206,7 @@ export function channelSession(store, config, extract = interpret, render = natu
         if (action === 'time' && !state.name)
           reply = say('මේ වෙලාවල් අතරින් ඔබට පහසු කීයටද?', 'Which of those times works for you?');
         if (action === 'doctor')
-          reply = say(
-            clarifyDoctor,
-            'Could you tell me the doctor’s name or specialty?',
-          );
+          reply = say(clarifyDoctor, 'Could you tell me the doctor’s name or specialty?');
       }
       // Only fixed prompts composed of public schedule facts may leave for Render.
       if (
@@ -324,8 +326,35 @@ export function channelSession(store, config, extract = interpret, render = natu
         say('රෝගියාගේ නම කියන්න පුළුවන්ද?', 'May I have the patient’s name, please?'),
       );
     }
+    if (input.intent === 'unknown') {
+      // Never apply speculative fields or accept consent from an unclear turn.
+      input = { intent: 'unknown' };
+      unclear++;
+      if (unclear >= 3) {
+        history.push({ caller: text, assistant: null });
+        return '';
+      }
+      if (unclear === 2 && lastAction !== 'name')
+        return fixed(
+          lastAction,
+          say(
+            'අපි එක විස්තරයක් බැගින් කියමු. ඔබට අවශ්‍ය දේ කෙටියෙන් කියන්න.',
+            'Let’s try one detail at a time. What would you like to do?',
+          ),
+        );
+      if (pending || (lastAction === 'time' && si))
+        return fixed(
+          lastAction,
+          pending
+            ? say(
+                'වෙන් කරන්නද, නැත්නම් විස්තර වෙනස් කරන්නද?',
+                'Should I book it or change the details?',
+              )
+            : 'ඔබට පහසු වෙලාව විතරක් කියන්න පුළුවන්ද?',
+        );
+    } else unclear = 0;
     if (!booked && !pending && input.intent === 'unknown' && lastAction === 'doctor')
-      return fixed('doctor',say(missedDoctor,'Sorry, could you say the doctor’s name slowly?'));
+      return fixed('doctor', say(missedDoctor, 'Sorry, could you say the doctor’s name slowly?'));
     if (input.intent === 'finish') {
       const reply = farewell(locale);
       if (si) shareable = reply;
@@ -334,8 +363,9 @@ export function channelSession(store, config, extract = interpret, render = natu
       return reply;
     }
     if (input.intent === 'repeat' && history.length) {
+      requestedRepeat = true;
       if (pending) return askConfirm();
-      return fixed(lastAction, history.at(-1).assistant);
+      return fixed(lastAction, history.findLast(entry => entry.assistant)?.assistant || say('කියන්න.', 'Go ahead.'));
     }
     if (input.intent === 'audio_check')
       return fixed(lastAction, say('ඔව්, මට ඇහෙනවා. කියන්න.', 'Yes, I can hear you. Go ahead.'));
@@ -500,7 +530,7 @@ export function channelSession(store, config, extract = interpret, render = natu
       );
     if (input.intent === 'list') {
       // Returning to the catalog discards the previous slot and doctor.
-      state = {name: state.name};
+      state = { name: state.name };
       offeredDays = [];
       return doctorList();
     }
@@ -631,6 +661,7 @@ export function channelSession(store, config, extract = interpret, render = natu
     return askConfirm();
   }
   return {
+    requestedRepeat: () => requestedRepeat,
     superseded: () => ['doctor', 'date', 'days', 'time', 'name'].includes(lastAction),
     reusable: (text) => shareable === text,
     nextPhrases,

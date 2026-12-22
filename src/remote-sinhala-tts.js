@@ -16,8 +16,8 @@ export function hasSinhalaTts() {
 export function warmSinhala(text) {
   return service?.warm(text);
 }
-export function remoteSinhalaTts(text, signal, turnStart) {
-  return service?.speak(text, signal, turnStart);
+export function remoteSinhalaTts(text, signal, turnStart, privateClip, preferGemini) {
+  return service?.speak(text, signal, turnStart, privateClip, preferGemini);
 }
 
 function deferred() {
@@ -87,6 +87,7 @@ export function createSpeechPool(
         Authorization: 'Bearer ' + token,
         'Content-Type': 'application/json',
         'X-TTS-Integrity': 'sha256',
+        ...(job.privateClip ? { 'X-TTS-Private': '1' } : {}),
       },
       body: JSON.stringify({ text: job.text, model }),
     });
@@ -94,7 +95,7 @@ export function createSpeechPool(
       const seconds = Number(response.headers.get('retry-after')) || 60;
       blockedUntil = Math.max(blockedUntil, Date.now() + Math.max(1, seconds) * 1000);
       await response.body?.cancel();
-      if (!job.retry) {
+      if (!job.retry && !job.privateClip) {
         job.retry = true;
         job.active = false;
         queue.unshift(job);
@@ -130,7 +131,7 @@ export function createSpeechPool(
     if (!size || !hash(pcm).equals(tail)) throw Error('Incomplete audio');
     track.finish();
     job.ready.resolve({ pcm, rate });
-    await cache.put(job.id, pcm);
+    if (!job.privateClip) await cache.put(job.id, pcm);
     job.complete.resolve(pcm);
   }
 
@@ -163,16 +164,27 @@ export function createSpeechPool(
     }
   }
 
-  async function lookup(value, active) {
+  async function lookup(value, active, privateClip = false) {
     const text = value.normalize('NFC').trim().replace(/\s+/gu, ' ');
     if (!text || text.length > 500) return;
-    const id = hash(JSON.stringify([2, model, 'Kore', text])).toString('hex');
-    const pcm = await cache.get(id);
+    if (privateClip && blockedUntil > Date.now()) return;
+    const id = privateClip
+      ? Symbol()
+      : hash(JSON.stringify([2, model, 'Kore', text])).toString('hex');
+    const pcm = privateClip ? null : await cache.get(id);
     if (pcm) return { pcm, rate };
     let job = jobs.get(id);
     if (!job) {
       if (jobs.size >= 100) return;
-      job = { id, text, active, ready: deferred(), complete: deferred(), track: recording() };
+      job = {
+        id,
+        text,
+        active,
+        privateClip,
+        ready: deferred(),
+        complete: deferred(),
+        track: recording(),
+      };
       jobs.set(id, job);
       queue.push(job);
     }
@@ -189,14 +201,20 @@ export function createSpeechPool(
     const job = await lookup(text, false);
     return job?.pcm || job?.complete.promise;
   }
-  async function speak(text, signal, turnStart = performance.now()) {
+  async function speak(
+    text,
+    signal,
+    turnStart = performance.now(),
+    privateClip = false,
+    preferGemini = false,
+  ) {
     signal?.throwIfAborted();
     // A slow LLM consumes the same budget. Local clips still win after expiry.
-    const job = await lookup(text, true);
+    const job = await lookup(text, true, privateClip);
     signal?.throwIfAborted();
     if (job?.pcm) return job;
     if (!job || Date.now() < blockedUntil) return null;
-    const remaining = wait - (performance.now() - turnStart);
+    const remaining = (preferGemini ? 5000 : wait) - (performance.now() - turnStart);
     if (remaining <= 0) return null;
     const cutoff = deferred();
     const timeout = setTimeout(() => cutoff.resolve(null), remaining);

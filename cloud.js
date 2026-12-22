@@ -45,6 +45,8 @@ if (ai && process.env.USE_GEMINI === '1') {
 delete process.env.GEMINI_API_KEY;
 if (hospital && process.env.CLINIC_INTERPRETER === 'gemini')
   ai.intentToken = process.env.TTS_BEARER_TOKEN?.trim();
+const geminiSpeech = hospital && (process.env.CLINIC_SPEECH || process.env.CLINIC_INTERPRETER) === 'gemini';
+if (geminiSpeech && process.env.TTS_BEARER_TOKEN?.trim()) ai.speechToken = process.env.TTS_BEARER_TOKEN.trim();
 configureSinhalaTts(process.env.TTS_BEARER_TOKEN);
 delete process.env.TTS_BEARER_TOKEN;
 const speechKey = process.env.AZURE_SPEECH_KEY?.trim();
@@ -280,6 +282,7 @@ async function startBrowser() {
               ...(process.env.SPEECH_SETTINGS_MODE === 'load'
                 ? await speechSettings().load()
                 : { key: speechKey, region: process.env.AZURE_SPEECH_REGION }),
+              preferGemini: Boolean(ai?.speechToken),
               bilingual: !!ai && process.env.BILINGUAL === '1',
               language: process.env.SPEECH_LANGUAGE || 'si-LK',
             }
@@ -311,6 +314,7 @@ async function startBrowser() {
           ai.model,
           speech?.bilingual ? 'si-LK + en-US' : '',
         );
+      if (ai?.speechToken) console.log('[STT] Gemini Sinhala with Azure backup');
       if (ai?.clinic && hasSinhalaTts() && speech?.language === 'si-LK') {
         const { commonQuestions } = await import('./extras/hospital/booking.js');
         for (const phrase of commonQuestions) void warmSinhala(phrase);

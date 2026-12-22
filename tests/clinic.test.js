@@ -723,17 +723,38 @@ test('a repeated Sinhala date prompt offers real dates instead', async (t) => {
   assert.match(await call.answer('කියන්න', 'si-LK', signal), /මායා.*අද.*හෙට/);
 });
 
-test('public doctor prompts use Gemini even with a private patient name and never revive an old slot', async t=>{
-  const {store}=fixture(t);
-  const model=intents({...request,doctor:'kamal'},'list','list',{intent:'unknown',doctor:'kamal'},{doctor:'maya'});
-  const call=channelSession(store,{},model);
-  const ask=text=>call.answer(text,'si-LK',signal);
-  assert.equal(call.reusable(await ask('Nimal')),false);
-  for(const text of ['ලැයිස්තුව','ලැයිස්තුව','I have it.','මායා']){
-    const reply=await ask(text);
+test('public doctor prompts use Gemini even with a private patient name and never revive an old slot', async (t) => {
+  const { store } = fixture(t);
+  const model = intents(
+    { ...request, doctor: 'kamal' },
+    'list',
+    'list',
+    { intent: 'unknown', doctor: 'kamal' },
+    { doctor: 'maya' },
+  );
+  const call = channelSession(store, {}, model);
+  const ask = (text) => call.answer(text, 'si-LK', signal);
+  assert.equal(call.reusable(await ask('Nimal')), false);
+  for (const text of ['ලැයිස්තුව', 'ලැයිස්තුව', 'I have it.', 'මායා']) {
+    const reply = await ask(text);
     assert.ok(call.reusable(reply));
-    assert.doesNotMatch(reply,/Nimal/);
-    if(text==='I have it.') assert.doesNotMatch(reply,/කමල්/);
-    if(text==='මායා') assert.match(reply,/මායා.*කවදාටද/);
+    assert.doesNotMatch(reply, /Nimal/);
+    if (text === 'I have it.') assert.doesNotMatch(reply, /කමල්/);
+    if (text === 'මායා') assert.match(reply, /මායා.*කවදාටද/);
   }
+});
+
+test('unclear speech does not reset the draft, repeat indefinitely or confirm', async (t) => {
+  const { store } = fixture(t);
+  const call = channelSession(
+    store,
+    {},
+    intents({ doctor: 'maya' }, 'unknown', 'unknown', 'unknown', { date }),
+  );
+  const ask = (text) => call.answer(text, 'si-LK', signal);
+  await ask('මායා');
+  const first = await ask('...');
+  assert.notEqual(await ask('...'), first);
+  assert.equal(await ask('...'), '');
+  assert.match(await ask('හෙට'), /හෙට.*මායා/);
 });

@@ -6,6 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { keepListening } from './lifecycle.js';
+import { listenTurns } from './voice-input.js';
 import { transcribe } from './audio.js';
 
 function sinhalaRate() {
@@ -104,7 +105,7 @@ export async function prepareGreeting(speech, options) {
       ready = mono;
     }
   });
-  await Promise.race([fill, delay(30)]);
+  await Promise.race([fill, delay(speech.preferGemini ? 5000 : 30)]);
   if (!ready) {
     const backup = await synthesizeGreeting(speech, options);
     ready ??= backup;
@@ -164,6 +165,10 @@ export async function handleSpeech({
   ringStart,
   log = console.log,
 }) {
+  const geminiSpeech = ai?.clinic && ai.speechToken;
+  let inputLocale = speech?.language;
+  let missed = false;
+  const recentPrompts = [];
   const earlyListen = greeting && ai?.clinic && speech?.bilingual;
   const welcome = new AbortController();
   async function greet(signal) {
@@ -240,6 +245,7 @@ export async function handleSpeech({
     onLanguage: speech?.bilingual
       ? (locale) => {
           replyLocale = selectLanguage(locale === 'si-LK' ? 'Sinhala' : 'English', locale);
+          inputLocale = replyLocale;
           log('[Language] Caller selected', replyLocale);
         }
       : undefined,
@@ -283,6 +289,14 @@ export async function handleSpeech({
         // The caller may have answered while the previous intent was being parsed.
         if (replyTurn !== callerTurn && clinic?.superseded()) return true;
         language = replyLocale || language;
+        if (clinic && language === 'si-LK' && clinic.superseded() && !clinic.confirming()) {
+          if (!clinic.requestedRepeat() && recentPrompts.filter((p) => p === text).length >= 2) {
+            log('[Clinic] Waiting instead of repeating a recent question');
+            return true;
+          }
+          recentPrompts.push(text);
+          if (recentPrompts.length > 5) recentPrompts.shift();
+        }
         lastSpoken = text;
         lastLocale = language;
         return speakReply(text, language);
@@ -307,11 +321,21 @@ export async function handleSpeech({
           ? clinic.reusable(text)
           : (process.env.TTS_CACHE_PHRASES || '').split('|').includes(text));
       const pooled =
-        usePool && reusable
-          ? await remoteSinhalaTts(text, playback, idlePrompt ? undefined : replyStart)
+        usePool && (reusable || geminiSpeech)
+          ? await remoteSinhalaTts(
+              text,
+              playback,
+              idlePrompt || geminiSpeech ? undefined : replyStart,
+              !reusable,
+              Boolean(geminiSpeech),
+            )
           : null;
       playback.throwIfAborted();
-      if (usePool && !pooled) log('[TTS] Fallback reason', reusable ? 'Gemini unavailable or late' : 'private or unlisted prompt');
+      if (usePool && !pooled)
+        log(
+          '[TTS] Fallback reason',
+          reusable || geminiSpeech ? 'Gemini unavailable or late' : 'private or unlisted prompt',
+        );
       if (usePool)
         log(
           '[TTS]',
@@ -378,8 +402,30 @@ export async function handleSpeech({
   await keepListening({
     signal,
     recognize: (signal) =>
-      recognize({
+      (geminiSpeech && recognize === transcribe ? listenTurns : recognize)({
         ...speech,
+        token: geminiSpeech,
+        locale: () => inputLocale,
+        onSpeech: () => {
+          clearIdle();
+          if (earlyListen) welcome.abort();
+          interrupt('speech');
+        },
+        onMiss: () => {
+          log('[STT] No recognizable speech');
+          if (!currentReply && !missed && !signal.aborted) {
+            missed = true;
+            void speakReply(
+              inputLocale === 'si-LK'
+                ? 'මට පැහැදිලිව ඇහුණේ නැහැ. හෙමින් කියන්න පුළුවන්ද?'
+                : 'I missed that. Could you speak a little slower?',
+              inputLocale,
+              true,
+            )
+              .catch(() => {})
+              .finally(() => armIdle(true));
+          } else armIdle(true);
+        },
         signal,
         phrases: booking
           ? [...booking.clinicPhrases, 'Sinhala', 'English', 'සිංහල', 'ඉංග්‍රීසි']
@@ -400,6 +446,7 @@ export async function handleSpeech({
             report('Connected, listening for speech');
           }
           clearIdle();
+          missed = false;
           turnStart = performance.now();
           callerTurn++;
           clinic?.received();
@@ -409,6 +456,7 @@ export async function handleSpeech({
           if (submit) {
             const language = speech.bilingual ? selectLanguage(text, detected) : speech.language;
             if (speech.bilingual) log('[Language]', detected || 'unknown', '→', language);
+            inputLocale = language;
             void submit(text, language);
           }
         },

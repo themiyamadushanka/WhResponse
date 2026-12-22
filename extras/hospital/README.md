@@ -36,7 +36,7 @@ questions as the call progresses. These requests can consume Gemini quota.
 The pool rotates available keys and observes provider cooldowns. Keys from
 the same project may share limits.
 
-For each reusable prompt, local audio takes priority. On a miss the bot waits
+In standard speech mode, for each reusable prompt, local audio takes priority. On a miss the bot waits
 up to `SINHALA_WAIT_MS=2500` for 200 ms of Gemini audio or a complete short
 clip. The timer starts when speech recognition returns the final transcript,
 so generating the text uses part of this budget. Azure synthesis and playback
@@ -48,7 +48,7 @@ Two requests can run at once, with at most 100 pending or running jobs.
 The queue lives in memory and restarts discard unfinished jobs.
 
 Fixed public schedule prompts and greetings can reach Render. Patient
-readbacks and booking references use Azure only. Keep custom greetings
+readbacks and booking references use Azure only in standard mode. Keep custom greetings
 and any explicitly listed `TTS_CACHE_PHRASES` free of personal data.
 General assistant replies use Azure with this pool unless explicitly listed.
 Use `journalctl --user -u whresponse -f` to see provider and timing logs.
@@ -82,4 +82,21 @@ Azure OpenAI is the default interpreter. For synthetic demo calls only,
 This sends the entire conversation, including any names and appointment
 details, to Render and Google for each turn. The intent endpoint does not
 cache this data. If the service fails or takes over 1.8 seconds the same
-turn goes to Azure OpenAI. This setting is independent of Gemini speech.
+turn goes to Azure OpenAI. Unless overridden, the speech mode follows this setting.
+
+## Gemini speech for demo calls
+
+With `CLINIC_SPEECH=gemini` (or an unset speech mode and
+`CLINIC_INTERPRETER=gemini`) and a Render token, the bot sends short caller
+audio clips, including the initial language choice, through Render to Google.
+Use only with informed callers and synthetic data. Audio is processed in
+memory. The app does not cache recordings. Logs may contain transcripts.
+Sinhala readbacks including names and booking references also reach Google
+but bypass both TTS caches. Public phrases still use the daily cache.
+
+After about half a second of silence the bot submits the clip. Audio longer
+than 15 seconds is split. Empty results, errors and a five-second timeout
+trigger Azure recognition on the same clip. English mode uses Azure.
+Gemini Sinhala TTS has its own five-second deadline starting after reply
+generation. Set `CLINIC_SPEECH=azure` to restore the standard input and
+voice policy. Restart the service after changing the file.

@@ -147,6 +147,10 @@ Write amounts and times as spoken words. Use punctuation for natural pauses. Avo
             replyLanguage,
           );
           signal.throwIfAborted();
+          if (config?.clinic && answer === '') {
+            log('[Clinic] Waiting for clearer speech');
+            continue;
+          }
           if (switching) {
             const ack = languageAcknowledgement(replyLanguage);
             if (!answer.startsWith(ack)) answer = ack + ' ' + answer;

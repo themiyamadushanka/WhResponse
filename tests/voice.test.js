@@ -198,3 +198,22 @@ test('Gemini gets the remaining turn budget and cached audio wins after the dead
   await filling;
   assert.deepEqual((await pool.speak(text, undefined, expired)).pcm, pcm);
 });
+
+test('private readbacks bypass both caches', async (t) => {
+  const dir = await directory(t);
+  let calls = 0;
+  const pool = createSpeechPool('test', {
+    dir,
+    request: async (_, opts) => {
+      calls++;
+      assert.equal(opts.headers['X-TTS-Private'], '1');
+      return new Response(Buffer.concat([pcm, checksum]), { headers });
+    },
+  });
+  for (let i = 0; i < 2; i++) {
+    const result = await pool.speak(text, undefined, performance.now(), true, true);
+    for await (const chunk of result.stream) assert.ok(chunk.length);
+  }
+  assert.equal(calls, 2);
+  assert.deepEqual(await readdir(dir), []);
+});
