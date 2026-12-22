@@ -18,14 +18,52 @@
         class="flex p-1 bg-slate-100 rounded-full max-sm:order-last max-sm:mx-auto max-sm:justify-center max-sm:w-full"
       >
         <button class="tab" id="chat">Chat</button
-        ><button class="tab" id="tts">Text to speech</button>
+        ><button class="tab" id="live">Live voice</button>
       </nav>
       <div class="flex items-center gap-3 text-sm">
         <button class="text-indigo-700 font-medium" id="clear">＋ New</button
         ><button id="logout" class="text-slate-500">Sign out</button>
       </div>
     </header>
-    <main id="scroll" class="overflow-y-auto flex-1 px-4">
+    <section id="voice" class="my-auto text-center mx-auto max-w-lg px-5 py-6">
+      <div
+        class="mx-auto flex items-center justify-center rounded-full w-36 h-36 bg-gradient-to-br from-sky-400 via-indigo-500 to-fuchsia-500 shadow-xl shadow-indigo-200 ring-8 ring-indigo-50"
+      >
+        <canvas
+          width="220"
+          height="124"
+          class="w-28"
+          id="bars"
+          aria-hidden="true"
+        ></canvas>
+      </div>
+      <h1 class="mt-8 text-3xl font-semibold tracking-tight">Talk to Gemini</h1>
+      <p role="status" id="state" class="mt-2 text-slate-600">
+        Choose a language for this conversation.
+      </p>
+      <div class="mt-6 flex justify-center">
+        <select
+          aria-label="Conversation language"
+          class="bg-white border border-slate-200 rounded-full px-5 py-2 text-sm"
+          id="language"
+        >
+          <option value="si">සිංහල · Sinhala</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+      <div class="mt-5 flex justify-center items-center gap-3">
+        <button class="chip bg-white" id="mute" hidden>Mute</button>
+        <button class="primary font-medium px-7" id="talk">
+          Start conversation
+        </button>
+      </div>
+      <p id="duration" class="mt-4 text-sm tabular-nums text-indigo-600"></p>
+      <p class="mt-5 text-xs text-slate-500 leading-5">
+        Audio goes through Render to Google Gemini. Use headphones for less
+        echo. Avoid sharing private information.
+      </p>
+    </section>
+    <main hidden id="scroll" class="overflow-y-auto flex-1 px-4">
       <div
         id="intro"
         class="mx-auto max-w-3xl pt-[10vh] sm:pt-[17vh] text-center"
@@ -47,7 +85,7 @@
         class="mx-auto max-w-3xl space-y-7 py-5"
       ></section>
     </main>
-    <footer class="w-full px-4 pb-4 max-w-3xl mx-auto">
+    <footer hidden id="foot" class="w-full px-4 pb-4 max-w-3xl mx-auto">
       <p
         id="notice"
         role="status"
@@ -107,9 +145,191 @@
     <script>
       const el = (id) => document.getElementById(id),
         headers = { 'X-WhResponse': '1', 'Content-Type': 'application/json' };
-      const tabs = { chat: [], tts: [] },
-        drafts = { chat: '', tts: '' };
-      let mode = 'chat',
+      let call;
+      const bars = el('bars').getContext('2d');
+      function draw(level = 0) {
+        bars.clearRect(0, 0, 220, 124);
+        bars.strokeStyle = 'white';
+        bars.lineWidth = 10;
+        bars.lineCap = 'round';
+        for (let i = 0; i < 13; i++) {
+          const h =
+            3 +
+            Math.abs(Math.sin(i * 1.7 + level * 6)) *
+              (26 + level * 26) *
+              Math.sin((Math.PI * i) / 12);
+          bars.beginPath();
+          bars.moveTo(14 + i * 16, 62 - h);
+          bars.lineTo(14 + i * 16, 62 + h);
+          bars.stroke();
+        }
+      }
+      draw();
+      function cut(c) {
+        for (const node of c.playing) node.stop();
+        c.playing.clear();
+        c.next = 0;
+      }
+      function end(message = 'Conversation ended.') {
+        if (!call) return;
+        const c = call;
+        call = null;
+        clearTimeout(c.timeout);
+        clearInterval(c.timer);
+        c.socket?.close();
+        cut(c);
+        c.stream?.getTracks().forEach((track) => track.stop());
+        c.mic?.disconnect();
+        c.ctx?.close().catch(() => {});
+        el('state').textContent = message;
+        el('talk').textContent = 'Start conversation';
+        el('talk').style.backgroundColor = '';
+        el('language').disabled = false;
+        el('mute').hidden = true;
+        el('mute').textContent = 'Mute';
+        draw();
+      }
+      addEventListener('pagehide', () => end());
+      el('mute').onclick = () => {
+        const track = call.stream.getAudioTracks()[0];
+        track.enabled = !track.enabled;
+        el('mute').textContent = track.enabled ? 'Mute' : 'Unmute';
+        update(call);
+      };
+      function update(c) {
+        el('state').textContent = c.playing.size
+          ? 'Gemini is speaking…'
+          : c.stream.getAudioTracks()[0].enabled
+            ? 'Listening…'
+            : 'Microphone muted';
+      }
+      function play(c, data) {
+        const samples = new Int16Array(data);
+        if (!samples.length) return;
+        const buf = c.ctx.createBuffer(1, samples.length, 24000);
+        const out = buf.getChannelData(0);
+        for (let i = 0; i < samples.length; i++) out[i] = samples[i] / 32768;
+        const node = c.ctx.createBufferSource();
+        node.buffer = buf;
+        node.connect(c.ctx.destination);
+        c.next = Math.max(c.next, c.ctx.currentTime);
+        if (c.next - c.ctx.currentTime > 20)
+          return end('Audio fell behind. Please start again.');
+        node.start(c.next);
+        c.next += buf.duration;
+        c.playing.add(node);
+        update(c);
+        node.onended = () => {
+          c.playing.delete(node);
+          if (call === c) update(c);
+        };
+      }
+      el('talk').onclick = async () => {
+        if (call) return end();
+        const c = (call = { playing: new Set(), next: 0 });
+        el('language').disabled = true;
+        el('talk').textContent = 'End conversation';
+        el('talk').style.backgroundColor = '#be123c';
+        el('duration').textContent = '';
+        el('state').textContent = 'Allow microphone access to start.';
+        try {
+          c.ctx = new AudioContext({
+            sampleRate: 48000,
+            latencyHint: 'interactive',
+          });
+          await c.ctx.resume();
+          if (c !== call) return;
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+              channelCount: 1,
+            },
+          });
+          if (c !== call) return stream.getTracks().forEach((t) => t.stop());
+          c.stream = stream;
+          stream.getAudioTracks()[0].onended = () => {
+            if (call === c) end('Microphone disconnected.');
+          };
+          el('state').textContent = 'Connecting to Gemini…';
+          await c.ctx.audioWorklet.addModule('/mic.js');
+          if (call !== c) return;
+          c.mic = new AudioWorkletNode(c.ctx, 'mic', { numberOfOutputs: 0 });
+          c.ctx.createMediaStreamSource(stream).connect(c.mic);
+          const ws = (c.socket = new WebSocket(
+            (location.protocol === 'https:' ? 'wss://' : 'ws://') +
+              location.host +
+              '/studio/live/' +
+              el('language').value,
+          ));
+          ws.binaryType = 'arraybuffer';
+          c.timeout = setTimeout(
+            () => end('Connection timed out. Please try again.'),
+            15000,
+          );
+          c.mic.port.onmessage = ({ data }) => {
+            if (call !== c || !c.ready || ws.readyState !== 1) return;
+            if (ws.bufferedAmount > 96000)
+              return end('Connection too slow. Try again.');
+            ws.send(data);
+            let high = 0;
+            for (const x of new Int16Array(data))
+              high = Math.max(high, Math.abs(x));
+            draw(Math.min(1, high / 7000));
+          };
+          ws.onmessage = ({ data }) => {
+            if (call !== c) return;
+            if (typeof data !== 'string') return play(c, data);
+            const e = JSON.parse(data);
+            if (e.event_type === 'ready') {
+              clearTimeout(c.timeout);
+              c.ready = true;
+              el('mute').hidden = false;
+              update(c);
+              if (!c.timer) {
+                const start = Date.now();
+                c.timer = setInterval(() => {
+                  const s = Math.floor((Date.now() - start) / 1000);
+                  el('duration').textContent = [Math.floor(s / 60), s % 60]
+                    .map((n) => String(n).padStart(2, '0'))
+                    .join(':');
+                }, 1000);
+              }
+            } else if (e.event_type === 'resume_needed') {
+              c.ready = false;
+              cut(c);
+              el('state').textContent = 'Reconnecting…';
+              c.timeout = setTimeout(
+                () => end('Connection lost. Please try again.'),
+                8000,
+              );
+              ws.send(JSON.stringify({ event_type: 'resume' }));
+            } else if (e.event_type === 'output.interrupted') {
+              cut(c);
+              update(c);
+            }
+          };
+          ws.onclose = (e) => {
+            if (call === c) {
+              end(
+                e.code === 1013
+                  ? 'Gemini is busy. Try again in a minute.'
+                  : 'Live conversation unavailable. Try again shortly.',
+              );
+              session();
+            }
+          };
+        } catch (err) {
+          if (call === c)
+            end(
+              err.name === 'NotAllowedError'
+                ? 'Allow microphone access in your browser and try again.'
+                : 'Could not start audio. Check your microphone and browser.',
+            );
+        }
+      };
+      let list = [],
         pending = false;
       function unlock() {
         if (!el('login').open) el('login').showModal();
@@ -139,36 +359,23 @@
         session({ Authorization: 'Bearer ' + el('token').value.trim() });
       };
       el('logout').onclick = async () => {
+        end();
         await session({ 'X-Logout': '1' });
         location.reload();
       };
       function render() {
-        const chat = mode === 'chat',
-          list = tabs[mode];
-        for (const key of Object.keys(tabs))
-          el(key).setAttribute('aria-pressed', key === mode);
-        el('heading').textContent = chat
-          ? 'How can I help?'
-          : 'Turn words into speech';
-        el('desc').textContent = chat
-          ? 'Ask in Sinhala, English, or both.'
-          : 'Create a voice clip to play or download.';
-        el('draft').placeholder = chat
-          ? 'Message Gemini…'
-          : 'Enter text to read aloud…';
-        el('draft').maxLength = chat ? 4000 : 500;
-        el('label').textContent = chat
-          ? '✦  Gemini Flash-Lite'
-          : 'Kore  ·  500 characters';
+        el('heading').textContent = 'How can I help?';
+        el('desc').textContent = 'Ask in Sinhala, English, or both.';
+        el('draft').placeholder = 'Message Gemini…';
+        el('draft').maxLength = 4000;
+        el('label').textContent = '✦ Gemini Flash-Lite';
         el('intro').hidden = !!list.length;
         el('suggest').replaceChildren();
-        for (const sample of chat
-          ? [
-              'Help me plan a trip',
-              'සිංහලෙන් කතාවක් කියන්න',
-              'Explain a concept',
-            ]
-          : ['ආයුබෝවන්! ඔබට කොහොමද?', 'Welcome! How can I help you?']) {
+        for (const sample of [
+          'Help me plan a trip',
+          'සිංහලෙන් කතාවක් කියන්න',
+          'Explain a concept',
+        ]) {
           const b = document.createElement('button');
           b.className = 'chip';
           b.textContent = sample;
@@ -194,34 +401,25 @@
           body.className = item.user
             ? 'bubble rounded-3xl rounded-tr-md bg-indigo-100 px-5 py-3'
             : 'bubble';
-          if (item.url) {
-            const audio = document.createElement('audio'),
-              link = document.createElement('a');
-            audio.controls = true;
-            audio.src = item.url;
-            audio.className = 'max-w-full';
-            link.href = item.url;
-            link.download = 'speech.wav';
-            link.textContent = 'Download WAV';
-            link.className = 'text-sm text-indigo-700';
-            body.append(audio, link);
-          } else body.textContent = item.text;
+          body.textContent = item.text;
           box.append(stamp, body);
           thread.append(box);
         }
         el('scroll').scrollTop = el('scroll').scrollHeight;
       }
-      for (const key of Object.keys(tabs))
-        el(key).onclick = () => {
-          drafts[mode] = el('draft').value;
-          mode = key;
-          el('draft').value = drafts[key];
-          el('notice').textContent = '';
-          render();
-        };
+      function tab(chat) {
+        if (chat) end();
+        el('voice').hidden = chat;
+        for (const id of ['scroll', 'foot', 'clear']) el(id).hidden = !chat;
+        el('chat').setAttribute('aria-pressed', chat);
+        el('live').setAttribute('aria-pressed', !chat);
+        if (chat) render();
+      }
+      el('live').onclick = () => tab(false);
+      el('chat').onclick = () => tab(true);
+      tab(false);
       el('clear').onclick = () => {
-        for (const m of tabs[mode]) if (m.url) URL.revokeObjectURL(m.url);
-        tabs[mode] = [];
+        list = [];
         el('draft').value = '';
         el('notice').textContent = '';
         render();
@@ -241,11 +439,9 @@
         e.preventDefault();
         const text = el('draft').value.trim();
         if (!text || pending) return;
-        const list = tabs[mode],
-          chat = mode === 'chat',
-          start = performance.now();
+        const start = performance.now();
         pending = true;
-        for (const id of ['chat', 'tts', 'clear', 'send', 'draft'])
+        for (const id of ['chat', 'live', 'clear', 'send', 'draft'])
           el(id).disabled = true;
         el('notice').textContent = '';
         el('draft').value = '';
@@ -257,15 +453,15 @@
         )
           messages.splice(0, 2);
         list.push({
-          text: chat ? 'Thinking…' : 'Generating speech…',
+          text: 'Thinking…',
           at: now(),
         });
         render();
         try {
-          const r = await fetch('/' + mode, {
+          const r = await fetch('/chat', {
             method: 'POST',
             headers,
-            body: JSON.stringify(chat ? { messages } : { text }),
+            body: JSON.stringify({ messages }),
           });
           if (r.status === 401) unlock();
           if (!r.ok)
@@ -274,9 +470,7 @@
                 ? 'Busy. Please try again shortly.'
                 : 'Request failed. Please try again.',
             );
-          const reply = chat
-            ? { text: (await r.json()).answer }
-            : { url: URL.createObjectURL(await r.blob()) };
+          const reply = { text: (await r.json()).answer };
           list[list.length - 1] = {
             ...reply,
             ms: performance.now() - start,
@@ -288,7 +482,7 @@
           el('notice').textContent = err.message;
         } finally {
           pending = false;
-          for (const id of ['chat', 'tts', 'clear', 'send', 'draft'])
+          for (const id of ['chat', 'live', 'clear', 'send', 'draft'])
             el(id).disabled = false;
           render();
           el('draft').focus();

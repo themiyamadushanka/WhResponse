@@ -55,6 +55,7 @@ function wav(pcm) {
 
 import {readFileSync} from 'node:fs';
 import {browserSession,createChat} from './chat.js';
+const worklet=readFileSync(new URL('./mic.js',import.meta.url));
 const browserPage=readFileSync(new URL('./index.html',import.meta.url),'utf8').replace('/*TAILWIND*/',()=>readFileSync(new URL('./app.css',import.meta.url),'utf8'));
 const chat=createChat(keys);
 import { models, speechBody, readSpeech } from './stream.js';
@@ -65,8 +66,12 @@ function finish(client, audio) {
 }
 const server = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
+  if(req.method==='GET'&&req.url==='/mic.js'){
+    res.writeHead(200,{'Content-Type':'application/javascript','X-Content-Type-Options':'nosniff'});
+    return res.end(worklet);
+  }
   if (['GET', 'HEAD'].includes(req.method) && req.url === '/') {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" });
     return res.end(req.method === 'HEAD' ? undefined : browserPage);
   }
   if (['GET', 'HEAD'].includes(req.method) && req.url === '/healthz') {
@@ -81,7 +86,7 @@ const server = createServer(async (req, res) => {
     if(req.headers['x-whresponse']!=='1')return json(res,403,'forbidden');
     return browserSession(req,res,authorized,json);
   }
-  const browser = ['/chat','/tts'].includes(req.url) && browserSession(req,res,authorized,json);
+  const browser = req.url==='/chat' && browserSession(req,res,authorized,json);
   if (!browser && !authorized(req)) return json(res, 401, 'unauthorized');
   if(req.url==='/transcribe') return transcribe(req,res,json);
   if(req.url==='/chat') return chat(req,res,json);

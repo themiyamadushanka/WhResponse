@@ -1,3 +1,4 @@
+import { validCookie } from './chat.js';
 import WebSocket, { WebSocketServer } from 'ws';
 
 const endpoint =
@@ -68,11 +69,18 @@ export function gateway(
   const wss = new WebSocketServer({ noServer: true, maxPayload: 32768 });
   let cooldown = 0;
   server.on('upgrade', (req, socket, head) => {
-    if (req.url !== '/v1/live' || !key || !authorized(req))
-      return socket.destroy();
-    if (wss.clients.size || Date.now() < cooldown)
+    const studio = /^\/studio\/live\/(si|en)$/.exec(req.url)?.[1];
+    const allowed = studio
+      ? req.headers.origin === 'https://' + req.headers.host && validCookie(req)
+      : req.url === '/v1/live' && authorized(req);
+    if (!key || !allowed) return socket.destroy();
+    if (
+      [...wss.clients].some((c) => c.studio === Boolean(studio)) ||
+      Date.now() < cooldown
+    )
       return socket.end('HTTP/1.1 503 Busy\r\nConnection: close\r\n\r\n');
     wss.handleUpgrade(req, socket, head, (client) => {
+      client.studio = Boolean(studio);
       let upstream,
         id,
         resumed = false,
@@ -121,8 +129,15 @@ export function gateway(
                     event_type: 'interaction.create',
                     model: process.env.GEMINI_LIVE_MODEL || 'gemini-live-1',
                     store: false,
-                    system_instruction: instruction + ' Today is ' + today,
-                    tools: [tool],
+                    system_instruction: studio
+                      ? 'You are a friendly voice assistant. Answer briefly and naturally in ' +
+                        (studio === 'si'
+                          ? 'conversational Sri Lankan Sinhala'
+                          : 'English') +
+                        ' throughout this session. Understand mixed language, keep your replies in the selected language. No access to booking systems. Today is ' +
+                        today
+                      : instruction + ' Today is ' + today,
+                    tools: studio ? undefined : [tool],
                     generation_config: { thinking_level: 'low' },
                   },
             ),
@@ -188,6 +203,7 @@ export function gateway(
                 data: raw.toString('base64'),
               }),
             );
+          if (studio) return stop();
           const e = JSON.parse(raw);
           if (e.event_type !== 'function_result' || e.name !== 'clinic_turn')
             return stop();

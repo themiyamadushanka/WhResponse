@@ -66,14 +66,82 @@ test('authenticated audio, one upstream per call, tools, reconnect and isolation
 });
 
 import { spawn } from 'node:child_process';
-test('production health response includes version before committing headers', {timeout:5000}, async t=>{
- const server=spawn(process.execPath,['server.js'],{env:{PORT:'38924'},cwd:import.meta.dirname});
- t.after(()=>server.kill());
- await once(server.stdout,'data');
- for(const method of ['HEAD','GET']){
-   const res=await fetch('http://127.0.0.1:38924/healthz',{method});
-   assert.equal(res.status,200);
-   assert.equal(res.headers.get('x-whresponse-version'),'1.2.0');
-   await res.text();
- }
-});
+test(
+  'production health response includes version before committing headers',
+  { timeout: 5000 },
+  async (t) => {
+    const server = spawn(process.execPath, ['server.js'], {
+      env: { PORT: '38924' },
+      cwd: import.meta.dirname,
+    });
+    t.after(() => server.kill());
+    await once(server.stdout, 'data');
+    for (const method of ['HEAD', 'GET']) {
+      const res = await fetch('http://127.0.0.1:38924/healthz', { method });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('x-whresponse-version'), '1.2.0');
+      await res.text();
+    }
+  },
+);
+
+import { browserSession } from './chat.js';
+test(
+  'studio requires signed cookie and exact origin and uses general voice without clinic tools',
+  { timeout: 5000 },
+  async (t) => {
+    const prior = process.env.TTS_BEARER_TOKEN;
+    process.env.TTS_BEARER_TOKEN = 'test-secret';
+    t.after(() => {
+      if (prior) process.env.TTS_BEARER_TOKEN = prior;
+      else delete process.env.TTS_BEARER_TOKEN;
+    });
+    let cookie;
+    browserSession(
+      {
+        url: '/session',
+        headers: { 'x-whresponse': '1', authorization: 'Bearer test-secret' },
+      },
+      {
+        setHeader(_, v) {
+          cookie = v.split(';')[0];
+        },
+        writeHead() {},
+        end() {},
+      },
+      () => true,
+    );
+    const server = createServer(),
+      google = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    await once(google, 'listening');
+    const wss = gateway(
+      server,
+      () => false,
+      'mock',
+      () => new WebSocket('ws://127.0.0.1:' + google.address().port),
+    );
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => {
+      for (const s of [google, wss]) {
+        for (const c of s.clients) c.terminate();
+        s.close();
+      }
+      server.close();
+    });
+    const host = '127.0.0.1:' + server.address().port;
+    const open = (origin, cookie) =>
+      new WebSocket('ws://' + host + '/studio/live/si', {
+        origin,
+        headers: { cookie },
+      });
+    await assert.rejects(once(open('https://example.com', cookie), 'open'));
+    await assert.rejects(once(open('https://' + host, 'bad'), 'open'));
+    const client = open('https://' + host, cookie);
+    const [peer] = await once(google, 'connection');
+    const create = JSON.parse((await once(peer, 'message'))[0]);
+    assert.match(create.system_instruction, /Sinhala/);
+    assert.equal(create.tools, undefined);
+    client.close();
+  },
+);

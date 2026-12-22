@@ -7,14 +7,22 @@ function sign(expiry) {
 }
 export function browserSession(req, res, authorized, json) {
   if (req.headers['x-whresponse'] !== '1') return false;
+  const valid = validCookie(req);
+  if (req.url !== '/session') return valid;
+  return manageSession(req, res, authorized, json, valid);
+}
+export function validCookie(req) {
+  if (!process.env.TTS_BEARER_TOKEN) return false;
   const [, expiry, signature] =
     req.headers.cookie?.match(
       /(?:^|; )__Host-wh=([0-9]+)\.([a-f0-9]{64})(?:;|$)/,
     ) || [];
-  const valid =
+  return (
     Number(expiry) > Date.now() &&
-    timingSafeEqual(Buffer.from(signature), Buffer.from(sign(expiry)));
-  if (req.url !== '/session') return valid;
+    timingSafeEqual(Buffer.from(signature), Buffer.from(sign(expiry)))
+  );
+}
+function manageSession(req, res, authorized, json, valid) {
   if (req.headers.authorization) {
     if (!authorized(req)) return json(res, 401, 'invalid_token');
     const until = Date.now() + lifetime * 1000;
