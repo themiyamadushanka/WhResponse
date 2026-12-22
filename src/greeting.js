@@ -197,6 +197,13 @@ export async function handleSpeech({
     await play(greeting, signal);
   }
   if (greeting && !earlyListen) await greet(signal);
+  if (ai?.live && !ai.clinic && ai.speechToken && !signal.aborted) {
+    try {
+      await connectLive({ general: true, signal, token: ai.speechToken, onSpeech: () => {}, emit, log });
+    } catch (error) { log('[LIVE] General unavailable', error.name); }
+    if (signal.aborted) return;
+    log('[LIVE] General fallback to standard speech pipeline');
+  }
   if (signal.aborted) return;
   if (!earlyListen) report('Connected, listening for speech');
   const detect = languageSelector(speech?.language);
