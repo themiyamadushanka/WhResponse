@@ -49,8 +49,8 @@ export function budget(dir = join(homedir(), '.local/share/whresponse'), clock =
   };
 }
 
-export function prepareLive(token) {
-  const ws = new WebSocket('wss://whresponse-gemini-tts.onrender.com/v1/live?prepare=1', {
+export function prepareLive(token, general = false) {
+  const ws = new WebSocket('wss://whresponse-gemini-tts.onrender.com/v1/live' + (general ? '/general' : '') + '?prepare=1', {
     headers: { Authorization: 'Bearer ' + token },
     handshakeTimeout: 12000, maxPayload: 524288, perMessageDeflate: false,
   });
@@ -60,6 +60,7 @@ export function prepareLive(token) {
 
 export function liveSession({
   prepared,
+  general = false,
   signal,
   token,
   onSpeech,
@@ -69,7 +70,7 @@ export function liveSession({
   quota = budget(),
   start = spawn,
   dial = () =>
-    new WebSocket('wss://whresponse-gemini-tts.onrender.com/v1/live', {
+    new WebSocket('wss://whresponse-gemini-tts.onrender.com/v1/live' + (general ? '/general' : ''), {
       headers: { Authorization: 'Bearer ' + token },
       handshakeTimeout: 12000,
       maxPayload: 524288,
@@ -151,6 +152,7 @@ export function liveSession({
         pendingAudio = pendingReply = undefined;
         if (ready) clearTimeout(deadline);
         flush();
+        started = false;
         activity();
         log('[LIVE] speech-start', turn);
         onSpeech();
@@ -189,7 +191,7 @@ export function liveSession({
       if (controller.signal.aborted) return;
       try {
         if (binary) {
-          if (!allowed) return;
+          if (!allowed && !general) return;
           activity();
           if (!started) {
             started = true;
@@ -244,6 +246,7 @@ export function liveSession({
           }
           case 'output.interrupted':
             flush();
+            started = false;
             break;
           case 'output.transcript.delta':
             if (e.source === 'user' && e.text) emit('partial', e.text);
