@@ -10,6 +10,21 @@ import { keepListening } from './lifecycle.js';
 import { listenTurns } from './voice-input.js';
 import { transcribe } from './audio.js';
 
+async function remoteChat(token, messages, signal) {
+  const [instruction, ...turns] = messages;
+  const contents = turns.map(m => m.content);
+  contents[0] = instruction.content + '\n\nCaller: ' + contents[0];
+  const response = await fetch('https://whresponse-gemini-tts.onrender.com/chat', {
+    method: 'POST', redirect: 'error', signal,
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages: contents }),
+  });
+  if (!response.ok) { await response.body?.cancel(); throw Error('HTTP ' + response.status); }
+  const { answer } = await response.json();
+  if (typeof answer !== 'string' || !answer.trim()) throw Error('Empty text');
+  return answer.trim();
+}
+
 function sinhalaRate() {
   return Number(process.env.SINHALA_RATE || -12);
 }
@@ -276,13 +291,13 @@ export async function handleSpeech({
         replyStart = turnStart;
         if (clinic) return clinic.answer(messages.at(-1).content, language, signal);
         const azure = () => { log('[AI] Azure text'); return azureAsk(config, messages, signal, delta); };
-        if (!ai.geminiKey) { log('[AI] Azure text: Gemini key not configured'); return azure(); }
+        if (!ai.speechToken && !ai.geminiKey) { log('[AI] Azure text: Gemini gateway not configured'); return azure(); }
         return route(
           'text',
           signal,
           6000,
           async (attempt) => {
-            const answer = await geminiText(ai.geminiKey, messages, attempt);
+            const answer = ai.speechToken ? await remoteChat(ai.speechToken, messages, attempt) : await geminiText(ai.geminiKey, messages, attempt);
             log('[AI] Gemini text');
             attempt.throwIfAborted();
             const sinhala = language === 'si-LK';
