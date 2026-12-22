@@ -21,6 +21,7 @@ test('one command reads private settings without shell expansion or mixing modes
       'GREETING_TEXT="Hello there"',
       'PORT=12345',
       'HOSPITAL=1',
+      'GEMINI_API_KEY=example',
     ].join('\n'),
   );
   writeFileSync(
@@ -49,7 +50,7 @@ test('one command reads private settings without shell expansion or mixing modes
   ]);
   const hospital = run('hospital');
   assert.equal(hospital.status, 0, hospital.stderr);
-  assert.deepEqual(JSON.parse(hospital.stdout).slice(0, 5), ['1', '1', '1', '12345', true]);
+  assert.deepEqual(JSON.parse(hospital.stdout).slice(0, 5), ['0', '1', '1', '12345', true]);
   const hosted = run('hosted', { AZURE_SPEECH_REGION: 'eastasia' });
   assert.equal(hosted.status, 0, hosted.stderr);
   assert.equal(JSON.parse(hosted.stdout)[1], '0');
