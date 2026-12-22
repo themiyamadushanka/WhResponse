@@ -41,12 +41,12 @@ export function interpreter(keys, audio = false) {
           return json(res, 400, 'invalid_turn');
         content = [{ text: turn.context }, { text: turn.text }];
       }
-      const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(5000)]);
+      const signal = AbortSignal.any([cancel.signal, AbortSignal.timeout(audio ? 8500 : 5000)]);
       for (let n = 0; n < keys.length; n++) {
         const i = cursor++ % keys.length;
         if (blocked[i] > Date.now()) continue;
         const response = await fetch(
-          'https://generativelanguage.googleapis.com/v1beta/models/'+(audio?'gemini-2.5-flash-lite':'gemini-3.5-flash-lite')+':generateContent',
+          'https://generativelanguage.googleapis.com/v1beta/models/'+'gemini-3.5-flash-lite'+':generateContent',
           {
             method: 'POST',
             redirect: 'error',
@@ -70,7 +70,7 @@ export function interpreter(keys, audio = false) {
                     }
                   : {}),
                 maxOutputTokens: 512,
-                thinkingConfig: audio ? { thinkingBudget: 0 } : { thinkingLevel: 'MINIMAL' },
+                thinkingConfig: { thinkingLevel: 'MINIMAL' },
               },
             }),
           },
