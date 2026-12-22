@@ -46,7 +46,7 @@ export function interpreter(keys, audio = false) {
         const i = cursor++ % keys.length;
         if (blocked[i] > Date.now()) continue;
         const response = await fetch(
-          'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+          'https://generativelanguage.googleapis.com/v1beta/models/'+(audio?'gemini-2.5-flash-lite':'gemini-3.5-flash-lite')+':generateContent',
           {
             method: 'POST',
             redirect: 'error',
@@ -70,7 +70,7 @@ export function interpreter(keys, audio = false) {
                     }
                   : {}),
                 maxOutputTokens: 512,
-                thinkingConfig: { thinkingLevel: 'MINIMAL' },
+                thinkingConfig: audio ? { thinkingBudget: 0 } : { thinkingLevel: 'MINIMAL' },
               },
             }),
           },
