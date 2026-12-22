@@ -197,7 +197,7 @@ export async function handleSpeech({
     await play(greeting, signal);
   }
   if (greeting && !earlyListen) await greet(signal);
-  if (ai?.live && !ai.clinic && ai.speechToken && !signal.aborted) {
+  if (ai?.live && !ai.clinic && ai.speechToken && process.env.GENERAL_NATIVE_LIVE === '1' && !signal.aborted) {
     try {
       const result = await connectLive({ general: true, prepared: preparedLive, signal, token: ai.speechToken, onSpeech: () => {}, emit, log });
       if (result?.reason === 'idle-timeout' && hangup && !signal.aborted) {
@@ -307,7 +307,7 @@ export async function handleSpeech({
         return route(
           'text',
           signal,
-          6000,
+          15000,
           async (attempt) => {
             const answer = ai.speechToken ? await remoteChat(ai.speechToken, messages, attempt) : await geminiText(ai.geminiKey, messages, attempt);
             log('[AI] Gemini text');
