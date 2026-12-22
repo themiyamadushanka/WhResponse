@@ -199,7 +199,12 @@ export async function handleSpeech({
   if (greeting && !earlyListen) await greet(signal);
   if (ai?.live && !ai.clinic && ai.speechToken && !signal.aborted) {
     try {
-      await connectLive({ general: true, prepared: preparedLive, signal, token: ai.speechToken, onSpeech: () => {}, emit, log });
+      const result = await connectLive({ general: true, prepared: preparedLive, signal, token: ai.speechToken, onSpeech: () => {}, emit, log });
+      if (result?.reason === 'idle-timeout' && hangup && !signal.aborted) {
+        log('[LIVE] Ending idle call');
+        await hangup();
+        return;
+      }
     } catch (error) { log('[LIVE] General unavailable', error.name); }
     if (signal.aborted) return;
     log('[LIVE] General fallback to standard speech pipeline');
