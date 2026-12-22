@@ -62,7 +62,7 @@ export function gateway(
   dial = () =>
     new WebSocket(endpoint, {
       headers: { 'x-goog-api-key': key },
-      handshakeTimeout: 4000,
+      handshakeTimeout: 8000,
       perMessageDeflate: false,
     }),
 ) {
@@ -72,7 +72,7 @@ export function gateway(
     const studio = /^\/studio\/live\/(si|en)$/.exec(req.url)?.[1];
     const allowed = studio
       ? req.headers.origin === 'https://' + req.headers.host && validCookie(req)
-      : req.url === '/v1/live' && authorized(req);
+      : ['/v1/live', '/v1/live?prepare=1'].includes(req.url) && authorized(req);
     if (!key || !allowed) return socket.destroy();
     if (
       [...wss.clients].some((c) => c.studio === Boolean(studio)) ||
@@ -81,6 +81,10 @@ export function gateway(
       return socket.end('HTTP/1.1 503 Busy\r\nConnection: close\r\n\r\n');
     wss.handleUpgrade(req, socket, head, (client) => {
       client.studio = Boolean(studio);
+      const prepared = req.url === '/v1/live?prepare=1';
+      const began = Date.now();
+      let activated = !prepared;
+      const log = (event, detail = '') => console.log('[LIVE]', event, detail, 'elapsed-ms', Date.now() - began);
       let upstream,
         id,
         resumed = false,
@@ -91,6 +95,7 @@ export function gateway(
       const send = (obj) =>
         client.readyState === 1 && client.send(JSON.stringify(obj));
       const stop = (rate = false) => {
+        log('gateway-stop', rate ? 'rate-limit' : 'upstream-failure');
         if (rate) cooldown = Date.now() + 60000;
         client.close(rate ? 1013 : 1011);
       };
@@ -111,8 +116,9 @@ export function gateway(
       function connect() {
         ready = false;
         const ws = (upstream = dial());
-        ws.on('error', () => ws.terminate());
+        ws.on('error', (error) => { log('upstream-error', error.code || error.name); ws.terminate(); });
         ws.on('unexpected-response', (_, res) => {
+          log('upstream-http', res.statusCode);
           res.resume();
           stop(res.statusCode === 429);
           ws.terminate();
@@ -143,7 +149,8 @@ export function gateway(
             ),
           );
         });
-        ws.on('close', () => {
+        ws.on('close', (code) => {
+          log('upstream-close', code);
           if (client.readyState !== 1) return;
           if (!id || resumed) return stop();
           resumed = true;
@@ -159,11 +166,12 @@ export function gateway(
               t === 'interaction.error' ||
               ['failed', 'completed', 'cancelled'].includes(e.status)
             )
-              return stop(/429|RESOURCE_EXHAUSTED/i.test(raw.toString()));
+              { log('upstream-event', t + ':' + (e.error?.code || e.status || 'unknown')); return stop(/429|RESOURCE_EXHAUSTED/i.test(raw.toString())); }
             if (t === 'interaction.requires_reconnection') return ws.close();
             if (t === 'interaction.created' || t === 'interaction.connected') {
               id = e.interaction_id || id;
               ready = true;
+              log('upstream-ready');
               send({ event_type: 'ready' });
             } else if (t === 'output.audio.append') {
               if (client.bufferedAmount > 256000) return stop();
@@ -185,6 +193,10 @@ export function gateway(
       }
       client.on('message', (raw, binary) => {
         try {
+          if (!activated) {
+            if (!binary && JSON.parse(raw).event_type === 'activate') { activated = true; log('activated'); connect(); }
+            return;
+          }
           if (!ready) {
             if (
               resumed &&
@@ -229,7 +241,8 @@ export function gateway(
         }
       });
       timeout = setTimeout(() => client.close(), 30 * 60 * 1000);
-      connect();
+      if (activated) connect();
+      else { log('prepared'); send({ event_type: 'prepared' }); }
     });
   });
   return wss;
