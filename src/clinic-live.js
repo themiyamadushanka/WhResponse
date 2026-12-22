@@ -231,8 +231,7 @@ export function liveSession({
             break;
           }
           case 'output.interrupted':
-            if (!player || turn > handled) flush();
-            else log('[LIVE] ignored unconfirmed interruption');
+            flush();
             break;
           case 'output.transcript.delta':
             if (e.source === 'user' && e.text) emit('partial', e.text);
