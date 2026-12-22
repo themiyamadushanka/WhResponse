@@ -102,11 +102,21 @@ export function liveSession({
       size = 0,
       deadline,
       idle,
-      lastVoice;
+      lastVoice,
+      recoveryAttempted = false;
     const results = new Map();
     const arm = (ms, reason = 'response-timeout') => {
       clearTimeout(deadline);
-      deadline = setTimeout(() => stop(reason), ms);
+      deadline = setTimeout(() => {
+        if (reason === 'turn-timeout' && ready && !recoveryAttempted && ws.readyState === 1) {
+          recoveryAttempted = true;
+          log('[LIVE] requesting session recovery');
+          ws.send(JSON.stringify({ event_type: 'recover' }));
+          arm(10000, 'recovery-timeout');
+          return;
+        }
+        stop(reason);
+      }, ms);
     };
     function flush() {
       allowed = false;
@@ -142,10 +152,12 @@ export function liveSession({
         if (ready) clearTimeout(deadline);
         flush();
         activity();
+        log('[LIVE] speech-start', turn);
         onSpeech();
       },
       (body) => {
         if (turn > handled) pendingAudio = body;
+        log('[LIVE] speech-end', turn, 'bytes', body.length);
         lastVoice = performance.now() - 520;
         if (ready && turn > handled) arm(12000, 'turn-timeout');
       },
@@ -258,9 +270,12 @@ export function liveSession({
             clearTimeout(deadline);
             const args = typeof e.arguments === 'string' ? JSON.parse(e.arguments) : e.arguments;
             if (!args?.text?.trim() || !['en-US', 'si-LK'].includes(args.language)) return stop();
+            log('[LIVE] tool-start', id);
             handled = id;
             pendingAudio = undefined;
+            const toolBegan = Date.now();
             const result = await onTurn(args, controller.signal);
+            log('[LIVE] tool-result-ms', Date.now() - toolBegan);
             if (controller.signal.aborted) return;
             if (id === turn) {
               response.result = result;
