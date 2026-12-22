@@ -18,7 +18,7 @@ export function wave(pcm) {
 }
 
 // 20 ms frames. Keep 240 ms before onset so short words retain their consonants.
-export function segment(start, send) {
+export function segment(start, send, { speaking = () => false } = {}) {
   let tail = Buffer.alloc(0),
     frames = [],
     active = false,
@@ -33,13 +33,14 @@ export function segment(start, send) {
       let sum = 0;
       for (let j = 0; j < 640; j += 2) sum += frame.readInt16LE(j) ** 2;
       const rms = Math.sqrt(sum / 320);
-      const loud = rms > Math.max(120, floor * 3);
+      const playing = speaking();
+      const loud = rms > Math.max(playing ? 450 : 180, floor * (playing ? 4 : 3));
       frames.push(frame);
       if (!active) {
-        if (!loud) floor = Math.min(250, floor * 0.97 + rms * 0.03);
+        if (!loud) floor = Math.min(400, floor * 0.97 + rms * 0.03);
         if (frames.length > 12) frames.shift();
-        voiced = loud ? voiced + 1 : Math.max(0, voiced - 1);
-        if (voiced < 4) continue;
+        voiced = loud ? voiced + 1 : 0;
+        if (voiced < (playing ? 12 : 6)) continue;
         active = true;
         start();
       }
@@ -145,7 +146,7 @@ export async function listenTurns(options) {
         count--;
       });
   };
-  const feed = segment(onSpeech, enqueue);
+  const feed = segment(onSpeech, enqueue, { speaking: options.speaking });
   const pending = options.takePending?.();
   if (pending) enqueue(pending);
   const close = () => child.kill();
