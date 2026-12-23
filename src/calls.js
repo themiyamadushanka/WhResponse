@@ -96,7 +96,7 @@ export async function monitorCalls(
         continue;
       }
       detectedAt ??= performance.now();
-      if (!attempted && !preparedLive && process.env.GENERAL_NATIVE_LIVE !== '0' && ai?.live && ai?.speechToken && speech?.bilingual && greeting) preparedLive = prepareLive(ai.speechToken, !ai.clinic);
+      if (!attempted && !preparedLive && (ai?.clinic || process.env.GENERAL_NATIVE_LIVE !== '0') && ai?.live && ai?.speechToken && speech?.bilingual && greeting) preparedLive = prepareLive(ai.speechToken, !ai.clinic);
       if (attempted) continue;
       // Resolve the nested prompt selector just once. Resolving it again inside
       // locator.press used up the entire input timeout on large chat pages.
@@ -125,7 +125,8 @@ export async function monitorCalls(
         }
         report('Answering incoming call');
         try {
-          await button.click({ timeout: 700 });
+          if (target.native) await button.press('Enter', { timeout: 1500 });
+          else await button.click({ timeout: 700 });
         } catch (error) {
           if (!/Timeout|not attached|detached/i.test(error.message)) throw error;
           // Re-resolve on the next poll rather than acting on a stale handle.
