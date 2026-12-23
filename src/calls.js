@@ -78,7 +78,7 @@ export async function monitorCalls(
   }
   let attempted = false;
   let detectedAt, preparedLive;
-  const clearPrepared = () => { preparedLive?.terminate(); preparedLive = undefined; };
+  const clearPrepared = () => { const ws = preparedLive; preparedLive = undefined; if (ws?.readyState === 1) ws.close(1000, 'Call ended'); else if (ws?.readyState === 0) ws.terminate(); };
   page.once('close', clearPrepared);
   page.on('popup', () => console.log('[CHECK] Browser popup opened'));
   report(waiting);
@@ -96,7 +96,7 @@ export async function monitorCalls(
         continue;
       }
       detectedAt ??= performance.now();
-      if (!attempted && !preparedLive && ai?.live && ai?.speechToken && speech?.bilingual && greeting) preparedLive = prepareLive(ai.speechToken, !ai.clinic);
+      if (!attempted && !preparedLive && process.env.GENERAL_NATIVE_LIVE !== '0' && ai?.live && ai?.speechToken && speech?.bilingual && greeting) preparedLive = prepareLive(ai.speechToken, !ai.clinic);
       if (attempted) continue;
       // Resolve the nested prompt selector just once. Resolving it again inside
       // locator.press used up the entire input timeout on large chat pages.
@@ -124,8 +124,13 @@ export async function monitorCalls(
           continue;
         }
         report('Answering incoming call');
-        if (target.native) await button.press('Enter', { timeout: 3000 });
-        else await button.click({ timeout: 3000 });
+        try {
+          await button.click({ timeout: 700 });
+        } catch (error) {
+          if (!/Timeout|not attached|detached/i.test(error.message)) throw error;
+          // Re-resolve on the next poll rather than acting on a stale handle.
+          continue;
+        }
         console.log('[TIMING] detected-to-answer-ms', Math.round(performance.now() - detectedAt));
       } finally {
         for (const button of buttons) void button.dispose().catch(() => {});
@@ -156,7 +161,7 @@ export async function monitorCalls(
         }
         await delay(Math.min(interval, 40));
       }
-      if (!attempted || page.isClosed() || !(await activeCall())) { clearPrepared(); continue; }
+      if (!attempted || page.isClosed() || !(await activeCall())) { clearPrepared(); attempted = false; continue; }
       console.log('[TIMING] detected-to-active-ms', Math.round(performance.now() - detectedAt));
       const ringStart = detectedAt;
       detectedAt = undefined;
