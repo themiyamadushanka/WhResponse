@@ -11,15 +11,14 @@ function controls(page, selectors) {
   const button = (name) => page.getByRole('button', { name }).filter({ visible: true });
   const decline = button(/^(decline|reject)( (voice |audio )?call)?$/i);
   const voice = page.getByText(/^(incoming )?(voice|audio) call$/i).filter({ visible: true });
-  const incoming = voice.or(button(/^(accept|answer)( incoming)? (voice|audio) call$/i));
+  const incoming = voice.or(button(/^(accept|answer) (voice|audio) call$/i));
   // Only allow a generic Accept within the same call prompt as Decline.
   const containers = page.locator('div,section,[role=dialog]');
   const group = containers.filter({ has: decline }).filter({ has: incoming });
   const prompt = group.filter({ hasNot: group }).filter({ hasNotText: /video call/i });
-  const explicit = button(/^(accept|answer)( incoming)? (voice|audio) call$/i);
-  const answer = explicit.or(prompt
+  const answer = prompt
     .getByRole('button', { name: /^(accept|answer)( (voice |audio )?call)?$/i })
-    .filter({ visible: true }));
+    .filter({ visible: true });
   return {
     incoming,
     answer,
@@ -79,7 +78,7 @@ export async function monitorCalls(
   }
   let attempted = false;
   let detectedAt, preparedLive;
-  const clearPrepared = () => { const ws = preparedLive; preparedLive = undefined; if (ws?.readyState === 1) ws.close(1000, 'Call ended'); else if (ws?.readyState === 0) ws.terminate(); };
+  const clearPrepared = () => { preparedLive?.terminate(); preparedLive = undefined; };
   page.once('close', clearPrepared);
   page.on('popup', () => console.log('[CHECK] Browser popup opened'));
   report(waiting);
@@ -97,7 +96,7 @@ export async function monitorCalls(
         continue;
       }
       detectedAt ??= performance.now();
-      if (!attempted && !preparedLive && (ai?.clinic || process.env.GENERAL_NATIVE_LIVE !== '0') && ai?.live && ai?.speechToken && speech?.bilingual && greeting) preparedLive = prepareLive(ai.speechToken, !ai.clinic);
+      if (!attempted && !preparedLive && ai?.live && ai?.speechToken && speech?.bilingual && greeting) preparedLive = prepareLive(ai.speechToken, !ai.clinic);
       if (attempted) continue;
       // Resolve the nested prompt selector just once. Resolving it again inside
       // locator.press used up the entire input timeout on large chat pages.
@@ -105,7 +104,6 @@ export async function monitorCalls(
       try {
         if (buttons.length !== 1) {
           report('Incoming call detected, waiting for a unique answer button');
-          if (process.env.CALL_DEBUG === '1') console.log('[ANSWER] candidates', buttons.length, await page.evaluate(() => Array.from(document.querySelectorAll('button,[role=button]')).filter(e => e.getClientRects().length).map(e => e.getAttribute('aria-label') || e.getAttribute('title') || '').filter(v => /answer|accept|decline|reject|call/i.test(v)).slice(0,20)));
           continue;
         }
         if (await activeCall()) continue;
@@ -126,15 +124,8 @@ export async function monitorCalls(
           continue;
         }
         report('Answering incoming call');
-        try {
-          if (target.native) await button.press('Enter', { timeout: 3000 });
-          else await button.click({ timeout: 700 });
-        } catch (error) {
-          if (!/Timeout|not attached|detached/i.test(error.message)) throw error;
-          console.log('[ANSWER] retry', error.message.split('\n')[0]);
-          // Re-resolve on the next poll rather than acting on a stale handle.
-          continue;
-        }
+        if (target.native) await button.press('Enter', { timeout: 3000 });
+        else await button.click({ timeout: 3000 });
         console.log('[TIMING] detected-to-answer-ms', Math.round(performance.now() - detectedAt));
       } finally {
         for (const button of buttons) void button.dispose().catch(() => {});
@@ -165,7 +156,7 @@ export async function monitorCalls(
         }
         await delay(Math.min(interval, 40));
       }
-      if (!attempted || page.isClosed() || !(await activeCall())) { clearPrepared(); attempted = false; continue; }
+      if (!attempted || page.isClosed() || !(await activeCall())) { clearPrepared(); continue; }
       console.log('[TIMING] detected-to-active-ms', Math.round(performance.now() - detectedAt));
       const ringStart = detectedAt;
       detectedAt = undefined;
