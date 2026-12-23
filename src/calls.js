@@ -11,14 +11,15 @@ function controls(page, selectors) {
   const button = (name) => page.getByRole('button', { name }).filter({ visible: true });
   const decline = button(/^(decline|reject)( (voice |audio )?call)?$/i);
   const voice = page.getByText(/^(incoming )?(voice|audio) call$/i).filter({ visible: true });
-  const incoming = voice.or(button(/^(accept|answer) (voice|audio) call$/i));
+  const incoming = voice.or(button(/^(accept|answer)( incoming)? (voice|audio) call$/i));
   // Only allow a generic Accept within the same call prompt as Decline.
   const containers = page.locator('div,section,[role=dialog]');
   const group = containers.filter({ has: decline }).filter({ has: incoming });
   const prompt = group.filter({ hasNot: group }).filter({ hasNotText: /video call/i });
-  const answer = prompt
+  const explicit = button(/^(accept|answer)( incoming)? (voice|audio) call$/i);
+  const answer = explicit.or(prompt
     .getByRole('button', { name: /^(accept|answer)( (voice |audio )?call)?$/i })
-    .filter({ visible: true });
+    .filter({ visible: true }));
   return {
     incoming,
     answer,
@@ -126,7 +127,7 @@ export async function monitorCalls(
         }
         report('Answering incoming call');
         try {
-          if (target.native) await button.press('Enter', { timeout: 1500 });
+          if (target.native) await button.press('Enter', { timeout: 3000 });
           else await button.click({ timeout: 700 });
         } catch (error) {
           if (!/Timeout|not attached|detached/i.test(error.message)) throw error;
