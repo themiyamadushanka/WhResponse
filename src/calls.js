@@ -104,6 +104,7 @@ export async function monitorCalls(
       try {
         if (buttons.length !== 1) {
           report('Incoming call detected, waiting for a unique answer button');
+          if (process.env.CALL_DEBUG === '1') console.log('[ANSWER] candidates', buttons.length, await page.evaluate(() => Array.from(document.querySelectorAll('button,[role=button]')).filter(e => e.getClientRects().length).map(e => e.getAttribute('aria-label') || e.getAttribute('title') || '').filter(v => /answer|accept|decline|reject|call/i.test(v)).slice(0,20)));
           continue;
         }
         if (await activeCall()) continue;
@@ -129,6 +130,7 @@ export async function monitorCalls(
           else await button.click({ timeout: 700 });
         } catch (error) {
           if (!/Timeout|not attached|detached/i.test(error.message)) throw error;
+          console.log('[ANSWER] retry', error.message.split('\n')[0]);
           // Re-resolve on the next poll rather than acting on a stale handle.
           continue;
         }
