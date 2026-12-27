@@ -61,9 +61,9 @@ export function createChat(keys) {
         if ((size += chunk.length) > 131072) return json(res, 413, 'too_long');
         chunks.push(chunk);
       }
-      let messages, instruction;
+      let messages, instruction, format;
       try {
-        ({ messages, instruction } = JSON.parse(Buffer.concat(chunks)));
+        ({ messages, instruction, format } = JSON.parse(Buffer.concat(chunks)));
       } catch {}
       if (
         !Array.isArray(messages) ||
@@ -89,6 +89,8 @@ export function createChat(keys) {
           reference = 'Company knowledge is temporarily unavailable. Do not invent company facts.';
         }
       }
+      // Only the WhatsApp bridge can opt in. Other chat clients keep plain text.
+      const whatsapp = bridge && format === 'whatsapp';
       const r = await fetch(
         'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
         {
@@ -109,6 +111,22 @@ export function createChat(keys) {
               parts: [{ text }],
             })),
             generationConfig: {
+              ...(whatsapp && {
+                responseMimeType: 'application/json',
+                responseSchema: {
+                  type: 'OBJECT',
+                  properties: {
+                    answer: { type: 'STRING', description: 'Conversational WhatsApp message for this turn.' },
+                    buttons: {
+                      type: 'ARRAY',
+                      description: 'Optional short replies the customer could tap. Empty for ordinary conversation.',
+                      items: { type: 'STRING' },
+                      maxItems: 3,
+                    },
+                  },
+                  required: ['answer', 'buttons'],
+                },
+              }),
               maxOutputTokens: 2048,
               thinkingConfig: { thinkingLevel: 'MINIMAL' },
             },
@@ -124,8 +142,10 @@ export function createChat(keys) {
         .map((p) => p.text)
         .join('');
       if (!answer) return json(res, 502, 'no_answer');
+      const reply = whatsapp ? JSON.parse(answer) : { answer };
+      if (typeof reply?.answer !== 'string' || !reply.answer.trim()) return json(res, 502, 'no_answer');
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ answer }));
+      res.end(JSON.stringify({ answer: reply.answer, ...(whatsapp && { buttons: reply.buttons }) }));
     } catch {
       if (!res.destroyed) json(res, 502, 'chat_unavailable');
     } finally {
