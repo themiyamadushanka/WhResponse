@@ -30,9 +30,10 @@ function json(res, status, error) {
   res.end(JSON.stringify({ error }));
 }
 
-function authorized(req) {
+function authorized(req, token = TTS_BEARER_TOKEN) {
+  if (!token) return false;
   const supplied = Buffer.from(req.headers.authorization || '');
-  const expected = Buffer.from('Bearer ' + TTS_BEARER_TOKEN);
+  const expected = Buffer.from('Bearer ' + token);
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
 
@@ -78,6 +79,12 @@ const server = createServer(async (req, res) => {
     res.setHeader('X-WhResponse-Version','1.2.0');
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     return res.end('ok\n');
+  }
+  // A dedicated server-to-server credential. No access to the studio, TTS or clinic.
+  if (req.method === 'POST' && req.url === '/ycloud/chat') {
+    if (!bridgeAuthorized(req)) return json(res, 401, 'unauthorized');
+    if (!keys.length) return json(res, 503, 'unavailable');
+    return chat(req, res, json, true);
   }
   const stream = req.url === '/tts/stream';
   if (req.method !== 'POST' || (!stream && !['/chat','/session','/intent','/tts','/transcribe'].includes(req.url))) return json(res, 404, 'not_found');
@@ -219,5 +226,8 @@ const server = createServer(async (req, res) => {
     active.delete(id);
   }
 });
-gateway(server, req => Boolean(TTS_BEARER_TOKEN) && authorized(req), keys[0]);
+function bridgeAuthorized(req) {
+  return Boolean(process.env.YCLOUD_BRIDGE_TOKEN) && authorized(req, process.env.YCLOUD_BRIDGE_TOKEN);
+}
+gateway(server, req => req.url === '/ycloud/live' ? bridgeAuthorized(req) : authorized(req), keys[0]);
 server.listen(Number(PORT), '0.0.0.0', () => console.log('[TTS] Ready; configured key slots', keys.length));

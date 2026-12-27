@@ -145,3 +145,30 @@ test(
     client.close();
   },
 );
+
+test('YCloud session uses its own instructions without clinic tools', { timeout: 5000 }, async t => {
+  const server = createServer();
+  const google = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await once(google, 'listening');
+  const url = s => 'ws://127.0.0.1:' + s.address().port;
+  const bridge = gateway(server, r => r.headers.authorization === 'Bearer sample',
+    'demo', () => new WebSocket(url(google)));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => {
+    for (const s of [bridge, google]) {
+      for (const c of s.clients) c.terminate();
+      s.close();
+    }
+    server.close();
+  });
+  const endpoint = url(server) + '/ycloud/live';
+  await assert.rejects(once(new WebSocket(endpoint), 'open'));
+  const client = new WebSocket(endpoint, { headers: { authorization: 'Bearer sample' } });
+  assert.equal(JSON.parse((await once(client, 'message'))[0]).event_type, 'prepared');
+  client.send(JSON.stringify({event_type:'activate', instruction:'Speak Sinhala'}));
+  const [peer] = await once(google, 'connection');
+  const configuration = JSON.parse((await once(peer,'message'))[0]);
+  assert.equal(configuration.system_instruction,'Speak Sinhala');
+  assert.equal(configuration.tools,undefined);
+});
