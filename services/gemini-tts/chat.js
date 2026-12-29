@@ -137,7 +137,8 @@ export function createChat(keys) {
         await r.body?.cancel();
         return json(res, r.status === 429 ? 429 : 502, 'chat_unavailable');
       }
-      const answer = (await r.json()).candidates?.[0]?.content?.parts
+      const { candidates, usageMetadata } = await r.json();
+      const answer = candidates?.[0]?.content?.parts
         ?.filter((p) => !p.thought)
         .map((p) => p.text)
         .join('');
@@ -145,7 +146,12 @@ export function createChat(keys) {
       const reply = whatsapp ? JSON.parse(answer) : { answer };
       if (typeof reply?.answer !== 'string' || !reply.answer.trim()) return json(res, 502, 'no_answer');
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ answer: reply.answer, ...(whatsapp && { buttons: reply.buttons }) }));
+      const usage = bridge && usageMetadata && {
+        input: usageMetadata.promptTokenCount,
+        output: usageMetadata.candidatesTokenCount,
+        total: usageMetadata.totalTokenCount,
+      };
+      res.end(JSON.stringify({ answer: reply.answer, ...(whatsapp && { buttons: reply.buttons }), ...(usage && { usage }) }));
     } catch {
       if (!res.destroyed) json(res, 502, 'chat_unavailable');
     } finally {

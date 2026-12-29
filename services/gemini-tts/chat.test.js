@@ -10,7 +10,7 @@ test('structured responses require explicit WhatsApp bridge access', async (t) =
     const config = JSON.parse(options.body).generationConfig;
     structured = config.responseMimeType === 'application/json';
     const text = structured ? JSON.stringify({answer:'Welcome!', buttons:['Plans']}) : 'Hello';
-    return Response.json({ candidates: [{content:{parts:[{text}]}}] });
+    return Response.json({ usageMetadata:{promptTokenCount:8,candidatesTokenCount:3,totalTokenCount:11}, candidates: [{content:{parts:[{text}]}}] });
   });
   for (const [bridge,format] of [[false,'whatsapp'],[true,undefined],[true,'whatsapp']]) {
     const req = Readable.from([Buffer.from(JSON.stringify({messages:['Hi'],instruction:'Be helpful',format}))]);
@@ -18,6 +18,8 @@ test('structured responses require explicit WhatsApp bridge access', async (t) =
     const res = {once(){}, writeHead(){}, end(text){result=JSON.parse(text);}};
     await chat(req,res,()=>assert.fail(),bridge);
     assert.equal(structured, Boolean(bridge && format));
+    assert.deepEqual(result.usage,bridge ? {input:8,output:3,total:11} : undefined);
+    delete result.usage;
     assert.deepEqual(result,structured ? {answer:'Welcome!',buttons:['Plans']} : {answer:'Hello'});
   }
 });
