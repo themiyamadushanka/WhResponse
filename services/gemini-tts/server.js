@@ -82,7 +82,8 @@ const server = createServer(async (req, res) => {
   }
   // A dedicated server-to-server credential. No access to the studio, TTS or clinic.
   if (req.method === 'POST' && req.url === '/ycloud/chat') {
-    if (!bridgeAuthorized(req)) return json(res, 401, 'unauthorized');
+    const desk = process.env.DESK_BRIDGE_TOKEN;
+    if (!bridgeAuthorized(req) && !(desk && authorized(req, desk))) return json(res, 401, 'unauthorized');
     if (!keys.length) return json(res, 503, 'unavailable');
     return chat(req, res, json, true);
   }
