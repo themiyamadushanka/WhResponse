@@ -1,3 +1,4 @@
+import { createJarvis } from './jarvis.mjs';
 import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -123,7 +124,9 @@ export function gateway(
   const wss = new WebSocketServer({ noServer: true, maxPayload: 32768 });
   let cooldown = 0;
   const retrieve = createRetriever(key);
+  const jarvis = createJarvis({key});
   server.on('upgrade', (req, socket, head) => {
+    if (req.url === '/jarvis/live') return jarvis(req, socket, head);
     const studio = /^\/studio\/live\/(si|en)$/.exec(req.url)?.[1];
     const bridge = req.url === '/ycloud/live';
     const allowed = studio
