@@ -29,24 +29,32 @@ export function validate(name,a) {
 export function createJarvis({key,hash=process.env.JARVIS_TOKEN_SHA256,
   dial=()=>new WebSocket(endpoint,{headers:{'x-goog-api-key':key},handshakeTimeout:12000,perMessageDeflate:false})}={}) {
   const wss=new WebSocketServer({noServer:true,perMessageDeflate:false,maxPayload:16384});
+  let retire;
   return (req,socket,head)=>{
     const reject=status=>socket.end('HTTP/1.1 '+status+'\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
     if(req.url!=='/jarvis/live' || req.headers.origin || !key || !/^[0-9a-f]{64}$/i.test(hash??'')) return reject('404 Not Found');
     const token=/^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization??'')?.[1];
     if(!token || !timingSafeEqual(createHash('sha256').update(token).digest(),Buffer.from(hash,'hex'))) return reject('401 Unauthorized');
-    if(wss.clients.size) return reject('503 Busy');
     wss.handleUpgrade(req,socket,head,client=>{
+      // Only a successful, authenticated upgrade can take over this device slot.
+      retire?.();
       const started=Date.now();
       let up,ready=false,ended=false;
       const pending=new Map(),used=new Set();
       const stop=(code=1011,reason='Voice connection failed')=>{
         if(ended)return;
         ended=true;
+        if(retire===replace) retire=undefined;
         clearTimeout(timeout); clearInterval(tick);
         if(client.readyState===1)client.close(code,reason);
         if(up?.readyState===1)up.close();
         else if(up?.readyState===0)up.terminate();
       };
+      function replace(){
+        stop(4001,'Reconnected from another session');
+        console.info('[Jarvis] replaced previous session');
+      }
+      retire=replace;
       const timeout=setTimeout(()=>stop(1011,'Gemini setup timed out'),20000);
       let last=Date.now(),alive=true;
       const tick=setInterval(()=>{
