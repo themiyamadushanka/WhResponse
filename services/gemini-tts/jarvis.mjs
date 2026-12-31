@@ -34,11 +34,11 @@ export async function plan(key,e,request=fetch,signal){
   const model=process.env.JARVIS_VISION_MODEL||'gemini-3.6-flash';
   const response=await request('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
     method:'POST',headers:{'x-goog-api-key':key,'Content-Type':'application/json'},
-    signal:AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(30000)]),
+    signal:AbortSignal.any([signal??new AbortController().signal,AbortSignal.timeout(42000)]),
     body:JSON.stringify({systemInstruction:{parts:[{text:planPrompt}]},
       contents:[{role:'user',parts:[{text:JSON.stringify({goal:e.goal,viewOnly:e.viewOnly,history:e.history,windows:e.windows})},
       {inlineData:{mimeType:'image/jpeg',data:e.image}}]}],
-      generationConfig:{responseMimeType:'application/json',responseSchema:{type:'OBJECT',
+      generationConfig:{thinkingConfig:{thinkingLevel:"MINIMAL"},responseMimeType:'application/json',responseSchema:{type:'OBJECT',
         properties:{action:{type:'STRING',enum:actions},reason:{type:'STRING'},review:{type:'BOOLEAN'},x:coord,y:coord,x2:coord,y2:coord,text:{type:'STRING'}},
         required:['action','reason','review']}}})});
   if(!response.ok)throw Error('Vision service HTTP '+response.status);
@@ -63,7 +63,9 @@ function plannerSocket(ws,key,request){
       const step=await plan(key,JSON.parse(raw),request,abort.signal);
       if(ws.readyState===1)ws.send(JSON.stringify(step));
     }catch(err){
-      const reason=/^Vision service HTTP \d+$/.test(err.message)?err.message:'Could not analyze this screen. Stop and try again.';
+      const reason=/^(Vision service HTTP \d+|Invalid screen frame|Invalid vision response|Empty description)$/.test(err.message)?err.message:
+        err.name==='TimeoutError'?'Screen analysis timed out.':err.name==='SyntaxError'?'Vision returned an unreadable step.':'Screen service connection failed.';
+      console.warn('[Jarvis] planner stopped',reason);
       if(ws.readyState===1)ws.send(JSON.stringify({action:'blocked',reason,review:true}));
     }finally{busy=false;}
   });
