@@ -23,3 +23,22 @@ test('structured responses require explicit WhatsApp bridge access', async (t) =
     assert.deepEqual(result,structured ? {answer:'Welcome!',buttons:['Plans']} : {answer:'Hello'});
   }
 });
+
+test('sales extraction is restricted to scoped bridge requests',async t=>{
+  const chat=createChat(['test']);
+  t.mock.method(globalThis,'fetch',async(_,options)=>{
+    const schema=JSON.parse(options.body).generationConfig.responseSchema;
+    if(schema) {
+      assert.ok(schema.properties.action.enum.includes('negotiate'));
+      assert.ok(schema.required.includes('extras'));
+    }
+    const text=schema?JSON.stringify({answer:'Which site?',action:'discover',language:'en',service:'Website',buttons:[],plan:'mini',extras:[{id:'page',qty:1}]}):'Hello';
+    return Response.json({candidates:[{content:{parts:[{text}]}}]});
+  });
+  for(const bridge of [true,false]){
+    const req=Readable.from([Buffer.from(JSON.stringify({format:'sales',instruction:'Help',messages:['Hi']}))]);
+    let result;
+    await chat(req,{once(){},writeHead(){},end(text){result=JSON.parse(text)}},()=>assert.fail(),bridge);
+    assert.equal(result.sales?.action,bridge?'discover':undefined);
+  }
+});

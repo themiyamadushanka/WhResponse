@@ -90,7 +90,16 @@ export function createChat(keys) {
         }
       }
       // Only the WhatsApp bridge can opt in. Other chat clients keep plain text.
-      const whatsapp = bridge && format === 'whatsapp';
+      const sales = bridge && format === 'sales';
+      const whatsapp = sales || (bridge && format === 'whatsapp');
+      const salesFields = sales ? {
+        action: {type:'STRING', enum:['chat','discover','price','list','accept','order','edit','confirm','status','negotiate','decline','complaint','human','manual','cancel','new']},
+        language: {type:'STRING', enum:['en','si','singlish']},
+        plan: {type:'STRING',description:'One catalogue ID, empty if unknown.'},
+        complexity:{type:'STRING',enum:['simple','moderate','advanced','unknown']},
+        extras:{type:'ARRAY',items:{type:'OBJECT',properties:{id:{type:'STRING'},qty:{type:'INTEGER'}},required:['id','qty']},maxItems:10},
+        ...Object.fromEntries(['service','scope','name','business','budget','deadline'].map(k=>[k,{type:'STRING', description:'Customer supplied facts only. Empty if unknown.'}])),
+      } : {};
       const r = await fetch(
         'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
         {
@@ -116,6 +125,7 @@ export function createChat(keys) {
                 responseSchema: {
                   type: 'OBJECT',
                   properties: {
+                    ...salesFields,
                     answer: { type: 'STRING', description: 'Conversational WhatsApp message for this turn.' },
                     buttons: {
                       type: 'ARRAY',
@@ -124,7 +134,7 @@ export function createChat(keys) {
                       maxItems: 3,
                     },
                   },
-                  required: ['answer', 'buttons'],
+                  required: ['answer', 'buttons', ...Object.keys(salesFields)],
                 },
               }),
               maxOutputTokens: 2048,
@@ -151,7 +161,7 @@ export function createChat(keys) {
         output: usageMetadata.candidatesTokenCount,
         total: usageMetadata.totalTokenCount,
       };
-      res.end(JSON.stringify({ answer: reply.answer, ...(whatsapp && { buttons: reply.buttons }), ...(usage && { usage }) }));
+      res.end(JSON.stringify({ answer: reply.answer, ...(whatsapp && { buttons: reply.buttons }), ...(sales && { sales: Object.fromEntries(Object.keys(salesFields).map(k=>[k, reply[k]])) }), ...(usage && { usage }) }));
     } catch {
       if (!res.destroyed) json(res, 502, 'chat_unavailable');
     } finally {
